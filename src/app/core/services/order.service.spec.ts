@@ -99,16 +99,16 @@ describe('OrderService (POS Till & Settlement Engine)', () => {
 
   it('should initialize OrderService and provide activeOrders$ observable', () => {
     expect(service).toBeTruthy();
-    let orders = null;
+    let orders: any = null;
     service.activeOrders$.subscribe(o => orders = o);
     expect(Array.isArray(orders)).toBeTrue();
   });
 
   it('should broadcast live till changes across dual-screen customer display', () => {
-    let liveOrder = null;
+    let liveOrder: any = null;
     service.liveTillOrder$.subscribe(o => liveOrder = o);
 
-    service.publishLiveTillState({
+    service.broadcastTillCart({
       order_type: 'DINE_IN',
       table_number: 'T-01',
       total_amount: 525,

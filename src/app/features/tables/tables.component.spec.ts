@@ -27,27 +27,38 @@ describe('TablesComponent (Visual Floor & Contextual Quick-Action Dock)', () => 
 
   const mockAvailableTable: Table = {
     id: 'tbl-01',
-    table_number: 'T-01',
+    organization_id: 'org-1',
+    branch_id: 'br-1',
     floor_id: 'floor-01',
+    table_number: 'T-01',
     capacity: 4,
     shape: 'RECTANGLE',
     status: 'AVAILABLE',
     pos_x: 20,
     pos_y: 30,
-    created_at: new Date().toISOString()
+    width: 100,
+    height: 100,
+    qr_token: 'qr-tbl-01',
+    is_active: true
   };
 
   const mockOccupiedTable: Table = {
     id: 'tbl-02',
-    table_number: 'T-02',
+    organization_id: 'org-1',
+    branch_id: 'br-1',
     floor_id: 'floor-01',
+    table_number: 'T-02',
     capacity: 2,
     shape: 'ROUND',
     status: 'OCCUPIED',
     pos_x: 50,
     pos_y: 50,
+    width: 100,
+    height: 100,
+    qr_token: 'qr-tbl-02',
     current_bill_amount: 1250,
-    created_at: new Date().toISOString()
+    is_active: true,
+    seated_at: new Date().toISOString()
   };
 
   beforeEach(async () => {

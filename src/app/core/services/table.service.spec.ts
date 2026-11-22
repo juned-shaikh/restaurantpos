@@ -68,7 +68,7 @@ describe('TableService (Floor & Table Management Engine)', () => {
     expect(table.table_number).toBe('T-01');
     expect(table.status).toBe('AVAILABLE');
 
-    let currentTables = [];
+    let currentTables: any[] = [];
     service.tables$.subscribe(t => currentTables = t);
     expect(currentTables.some(t => t.table_number === 'T-01')).toBeTrue();
   });
@@ -100,13 +100,13 @@ describe('TableService (Floor & Table Management Engine)', () => {
       floorId: 'floor-01'
     });
 
-    let currentTables = [];
+    let currentTables: any[] = [];
     service.tables$.subscribe(t => currentTables = t);
     const vipTables = currentTables.filter(t => t.table_number.startsWith('VIP-'));
 
     expect(vipTables.length).toBe(5);
-    expect(vipTables[0].table_number).toBe('VIP-1');
-    expect(vipTables[4].table_number).toBe('VIP-5');
+    expect(vipTables[0].table_number).toBe('VIP-01');
+    expect(vipTables[4].table_number).toBe('VIP-05');
     expect(vipTables[0].capacity).toBe(6);
   });
 

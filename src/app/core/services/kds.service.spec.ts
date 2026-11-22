@@ -53,7 +53,7 @@ describe('KdsService (Kitchen Display Operations Engine)', () => {
   });
 
   it('should initialize with default kitchen stations (Bar, Grill, Bakery)', () => {
-    let stations = [];
+    let stations: any[] = [];
     service.stations$.subscribe(s => stations = s);
     expect(stations.length).toBeGreaterThanOrEqual(3);
     expect(stations.some(s => s.code === 'BAR')).toBeTrue();
@@ -61,7 +61,7 @@ describe('KdsService (Kitchen Display Operations Engine)', () => {
   });
 
   it('should track kitchen tickets and update status across lifecycle', () => {
-    let tickets = [];
+    let tickets: any[] = [];
     service.tickets$.subscribe(t => tickets = t);
     expect(Array.isArray(tickets)).toBeTrue();
   });

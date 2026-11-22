@@ -33,6 +33,16 @@ export class PrintService {
    * Directly triggers without browser popup blocks. Includes Offline-Native UPI QR code.
    */
   async printOrderReceipt(order: Order, branch: Branch, isProforma: boolean = false, paperWidthMm: number = 80): Promise<void> {
+    // If a Web Bluetooth ESC/POS printer is paired, output directly via binary Bluetooth
+    if (this.bluetoothCharacteristic && !isProforma) {
+      try {
+        const btRes = await this.printOrderViaBluetooth(order, branch);
+        if (btRes.success) return;
+      } catch (e) {
+        console.warn('[PrintService] Bluetooth print fallback to iframe:', e);
+      }
+    }
+
     const iframe = this.getOrCreatePrintIframe();
     const doc = iframe.contentWindow?.document || iframe.contentDocument;
     if (!doc) return;
@@ -436,5 +446,150 @@ export class PrintService {
         console.error('Standee print failed:', err);
       }
     }, 250);
+  }
+
+  // ==============================================================================
+  // WEB BLUETOOTH DIRECT ESC/POS PRINTING (FOR ANDROID / TABLETS / MOBILE POS)
+  // Connects directly to 58mm / 80mm Bluetooth Thermal Printers with 0-popup speed
+  // ==============================================================================
+  private bluetoothDevice: any = null;
+  private bluetoothCharacteristic: any = null;
+  public connectedPrinterName: string = '';
+
+  /**
+   * Checks if the active browser supports Web Bluetooth API
+   */
+  isWebBluetoothSupported(): boolean {
+    return typeof navigator !== 'undefined' && 'bluetooth' in navigator && (navigator as any).bluetooth !== null;
+  }
+
+  /**
+   * Prompts user once to discover and pair with a nearby Bluetooth ESC/POS printer
+   */
+  async pairBluetoothThermalPrinter(): Promise<{ success: boolean; deviceName?: string; error?: string }> {
+    if (!this.isWebBluetoothSupported()) {
+      return { success: false, error: 'Web Bluetooth is not supported on this browser. Use Chrome on Android or desktop.' };
+    }
+
+    try {
+      // Standard ESC/POS Serial Port Profile (SPP) Service UUID
+      const PRINTER_SERVICE_UUID = '000018f0-0000-1000-8000-00805f9b34fb';
+      const WRITE_CHARACTERISTIC_UUID = '00002af1-0000-1000-8000-00805f9b34fb';
+
+      const nav: any = navigator;
+      const device = await nav.bluetooth.requestDevice({
+        acceptAllDevices: true,
+        optionalServices: [PRINTER_SERVICE_UUID, '0000ff00-0000-1000-8000-00805f9b34fb', '49535343-fe7d-4ae5-8fa9-9fafd205e455']
+      });
+
+      const server = await device.gatt.connect();
+      this.bluetoothDevice = device;
+      this.connectedPrinterName = device.name || 'Bluetooth Thermal Printer';
+
+      // Attempt to acquire primary write characteristic
+      let writeChar: any = null;
+      try {
+        const service = await server.getPrimaryService(PRINTER_SERVICE_UUID);
+        writeChar = await service.getCharacteristic(WRITE_CHARACTERISTIC_UUID);
+      } catch {
+        // Fallback: search across all available services
+        const services = await server.getPrimaryServices();
+        for (const s of services) {
+          const chars = await s.getCharacteristics();
+          for (const c of chars) {
+            if (c.properties.write || c.properties.writeWithoutResponse) {
+              writeChar = c;
+              break;
+            }
+          }
+          if (writeChar) break;
+        }
+      }
+
+      if (!writeChar) {
+        return { success: false, error: 'Found printer, but could not bind to ESC/POS write channel.' };
+      }
+
+      this.bluetoothCharacteristic = writeChar;
+      return { success: true, deviceName: this.connectedPrinterName };
+    } catch (err: any) {
+      return { success: false, error: err.message || 'Bluetooth connection cancelled.' };
+    }
+  }
+
+  /**
+   * Direct silent 1-click printing via Bluetooth ESC/POS byte commands
+   */
+  async printOrderViaBluetooth(order: Order, branch: Branch): Promise<{ success: boolean; message?: string }> {
+    if (!this.bluetoothCharacteristic) {
+      const paired = await this.pairBluetoothThermalPrinter();
+      if (!paired.success) {
+        return { success: false, message: paired.error };
+      }
+    }
+
+    try {
+      const buffer = this.generateEscPosReceiptBuffer(order, branch);
+      const chunkSize = 512;
+      for (let i = 0; i < buffer.length; i += chunkSize) {
+        const slice = buffer.slice(i, i + chunkSize);
+        if (this.bluetoothCharacteristic.writeValueWithoutResponse) {
+          await this.bluetoothCharacteristic.writeValueWithoutResponse(slice);
+        } else {
+          await this.bluetoothCharacteristic.writeValue(slice);
+        }
+      }
+      return { success: true, message: `Receipt sent to ${this.connectedPrinterName}` };
+    } catch (err: any) {
+      this.bluetoothCharacteristic = null;
+      return { success: false, message: `Print failed: ${err.message}` };
+    }
+  }
+
+  /**
+   * Generates standard binary ESC/POS thermal printer stream (Paper cut, bold, alignments)
+   */
+  private generateEscPosReceiptBuffer(order: Order, branch: Branch): Uint8Array {
+    const encoder = new TextEncoder();
+    const ESC = 0x1b;
+    const GS = 0x1d;
+
+    const bytes: number[] = [
+      ESC, 0x40,             // ESC @ : Initialize printer
+      ESC, 0x61, 0x01,       // ESC a 1 : Align center
+      ...encoder.encode(`${(branch.name || 'RESTAURANT POS').toUpperCase()}\n`),
+      ...encoder.encode(`${branch.address || ''}\n`),
+      ...encoder.encode(`Tel: ${branch.phone || ''}\n`),
+      ESC, 0x61, 0x01,
+      ...encoder.encode('--------------------------------\n'),
+      ...encoder.encode(`TAX INVOICE #${order.order_number}\n`),
+      ...encoder.encode(`Type: ${order.order_type}  Table: ${order.table_number || '-'}\n`),
+      ...encoder.encode('--------------------------------\n'),
+      ESC, 0x61, 0x00        // ESC a 0 : Align left
+    ];
+
+    // Items
+    for (const it of order.items) {
+      const name = it.name.substring(0, 18).padEnd(18);
+      const qty = `${it.quantity}x`.padStart(3);
+      const price = `Rs.${it.total_price.toFixed(2)}`.padStart(9);
+      bytes.push(...encoder.encode(`${qty} ${name} ${price}\n`));
+    }
+
+    // Totals
+    bytes.push(
+      ...encoder.encode('--------------------------------\n'),
+      ESC, 0x61, 0x02,       // Align right
+      ...encoder.encode(`Subtotal: Rs.${order.subtotal.toFixed(2)}\n`),
+      ...encoder.encode(`Total Tax: Rs.${(order.cgst_amount + order.sgst_amount).toFixed(2)}\n`),
+      ESC, 0x45, 0x01,       // Bold ON
+      ...encoder.encode(`GRAND TOTAL: Rs.${order.total_amount.toFixed(2)}\n\n`),
+      ESC, 0x45, 0x00,       // Bold OFF
+      ESC, 0x61, 0x01,       // Align center
+      ...encoder.encode('Thank You! Visit Again\n\n\n\n'),
+      GS, 0x56, 0x41, 0x10   // GS V A 16 : Full paper cut and feed
+    );
+
+    return new Uint8Array(bytes);
   }
 }

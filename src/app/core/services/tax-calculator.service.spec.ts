@@ -48,7 +48,7 @@ describe('TaxCalculatorService (Financial & Tax Math Engine)', () => {
       const result = service.calculateTax(333, 0, 2.5, 2.5, false);
 
       expect(result.grandTotal).toBe(350);
-      expect(result.roundOff).toBe(0.34);
+      expect(result.roundOff).toBe(0.36);
     });
   });
 

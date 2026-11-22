@@ -9,7 +9,7 @@
     <div class="sync-badge" [class.live]="supabaseService.isConnected && (offlineSync.isOnline$ | async)" [class.offline]="!(offlineSync.isOnline$ | async)">
       <span class="sync-dot"></span>
       <span class="sync-text" *ngIf="(offlineSync.isOnline$ | async)">
-        {{ supabaseService.isConnected ? 'Cloud Online' : 'Demo Local Mode' }}
+        {{ supabaseService.isConnected ? 'Cloud Sync (Multi-Terminal Live)' : 'Local Terminal Only' }}
       </span>
       <span class="sync-text" *ngIf="!(offlineSync.isOnline$ | async)">
         Offline Mode ({{ (offlineSync.queuedCount$ | async) || 0 }} Queued)
