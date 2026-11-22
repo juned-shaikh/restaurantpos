@@ -54,12 +54,17 @@
           *ngFor="let tbl of filteredTables"
           class="table-chip"
           [ngClass]="getTableClass(tbl)"
+          [class.is-selected]="selectedTable?.id === tbl.id"
           [style.left.%]="tbl.pos_x"
           [style.top.%]="tbl.pos_y"
           (click)="selectTable(tbl)"
+          (dblclick)="takeOrderForTable(tbl)"
         >
           <div class="table-chip-num">{{ tbl.table_number }}</div>
           <div class="table-chip-seats">{{ tbl.capacity }} seats</div>
+          <div class="table-chip-bill" *ngIf="(tbl.status === 'OCCUPIED' || tbl.status === 'BILL_REQUESTED') && getTableBillAmount(tbl) > 0">
+            ₹{{ getTableBillAmount(tbl) | number:'1.0-0' }}
+          </div>
         </div>
       </div>
 
@@ -86,57 +91,132 @@
   </div>
 </div>
 
-<!-- 1. Table Action Drawer / Modal -->
-<div class="modal-overlay" *ngIf="selectedTable">
-  <div class="modal-dialog">
-    <div style="padding: 18px 24px; border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center;">
-      <h3 style="font-size: 17px; margin: 0;">Table {{ selectedTable.table_number }} Details</h3>
-      <button class="btn-pill btn-secondary btn-sm" (click)="selectedTable = null">✕</button>
+<!-- 1. Contextual Quick-Action Bottom Sheet / Dock (Replaces the 10-button decision-paralysis modal) -->
+<div class="table-dock-backdrop" *ngIf="selectedTable" (click)="closeTableSheet()"></div>
+
+<div class="table-quick-dock" *ngIf="selectedTable" [ngClass]="getTableClass(selectedTable)">
+  <div class="dock-inner">
+    <!-- Left: Table Meta & Live Status -->
+    <div class="dock-meta">
+      <div class="dock-title-row">
+        <span class="dock-table-title">Table {{ selectedTable.table_number }}</span>
+        <span class="badge" [ngClass]="getTableClass(selectedTable)">{{ selectedTable.status }}</span>
+        <span class="dock-seats-tag"><i class="ri-user-line"></i> {{ selectedTable.capacity }} Seats</span>
+      </div>
+
+      <!-- Occupied Bill Info (Sub-line) -->
+      <div class="dock-bill-row" *ngIf="selectedTable.status === 'OCCUPIED' || selectedTable.status === 'BILL_REQUESTED'">
+        <span class="dock-bill-badge" *ngIf="getTableOrder(selectedTable) as ord">
+          Order #{{ ord.order_number }}
+        </span>
+        <span class="dock-bill-val">
+          Running Bill: <strong>₹{{ getTableBillAmount(selectedTable) | number:'1.2-2' }}</strong>
+        </span>
+      </div>
     </div>
 
-    <div style="padding: 20px 24px;">
-      <div style="display: flex; gap: 12px; margin-bottom: 16px; align-items: center;">
-        <span class="badge" [ngClass]="getTableClass(selectedTable)">{{ selectedTable.status }}</span>
-        <span style="font-size: 13px; color: #64748B;">Capacity: <b>{{ selectedTable.capacity }} Guests</b></span>
-        <span style="font-size: 13px; color: #64748B;">Shape: <b>{{ selectedTable.shape }}</b></span>
+    <!-- Center/Right: Contextual Primary Action Buttons -->
+    <div class="dock-actions">
+      <!-- A. AVAILABLE TABLE: Direct 1-tap -> POS open with Table assigned (Auto-occupy) -->
+      <ng-container *ngIf="selectedTable.status === 'AVAILABLE'">
+        <button class="btn btn-primary dock-btn-main" (click)="takeOrderForTable(selectedTable)">
+          <i class="ri-shopping-cart-2-line"></i>
+          <span>Take Order & Occupy (Table {{ selectedTable.table_number }})</span>
+        </button>
+      </ng-container>
+
+      <!-- B. OCCUPIED TABLE: Exactly 2 Big Buttons + Instant Pre-Bill -->
+      <ng-container *ngIf="selectedTable.status === 'OCCUPIED' || selectedTable.status === 'BILL_REQUESTED'">
+        <!-- Primary 1: Add Items / KOT -->
+        <button class="btn btn-primary dock-btn-main" (click)="takeOrderForTable(selectedTable)">
+          <i class="ri-add-circle-line"></i>
+          <span>+ Add Items / KOT</span>
+        </button>
+
+        <!-- Primary 2: Settle Bill -->
+        <button class="btn btn-success dock-btn-main" (click)="openQuickSettle(selectedTable)">
+          <i class="ri-flashlight-line"></i>
+          <span>⚡ Settle Bill (₹{{ getTableBillAmount(selectedTable) | number:'1.2-2' }})</span>
+        </button>
+
+        <!-- Pre-Bill Button -->
+        <button class="btn btn-secondary dock-btn-secondary" (click)="printPreBillForTable(selectedTable)" title="Print Pre-Bill for guest check">
+          <i class="ri-printer-line"></i>
+          <span class="hide-sm">Pre-Bill</span>
+        </button>
+      </ng-container>
+
+      <!-- C. RESERVED TABLE -->
+      <ng-container *ngIf="selectedTable.status === 'RESERVED'">
+        <button class="btn btn-primary dock-btn-main" (click)="occupyTable(selectedTable); takeOrderForTable(selectedTable)">
+          <i class="ri-user-received-2-line"></i>
+          <span>Seat Guests & Start Order</span>
+        </button>
+        <button class="btn btn-secondary dock-btn-secondary" (click)="freeTable(selectedTable); closeTableSheet()">
+          <i class="ri-check-line"></i>
+          <span>Release</span>
+        </button>
+      </ng-container>
+
+      <!-- SECONDARY ACTIONS: Collapsed under [...] More Options -->
+      <div class="dock-more-wrapper">
+        <button
+          type="button"
+          class="btn btn-secondary dock-btn-more"
+          [class.active]="showMoreTableActions"
+          (click)="showMoreTableActions = !showMoreTableActions"
+          title="More table actions"
+        >
+          <i class="ri-more-fill"></i>
+        </button>
+
+        <div class="dock-dropdown-menu" *ngIf="showMoreTableActions">
+          <button
+            *ngIf="selectedTable.status === 'AVAILABLE'"
+            class="dock-dropdown-item"
+            (click)="occupyTable(selectedTable); closeTableSheet()"
+          >
+            <i class="ri-user-shared-line"></i> Mark Occupied / Seat Only
+          </button>
+
+          <button
+            *ngIf="selectedTable.status === 'OCCUPIED' || selectedTable.status === 'BILL_REQUESTED'"
+            class="dock-dropdown-item"
+            (click)="openTransferModal(selectedTable); showMoreTableActions = false"
+          >
+            <i class="ri-arrow-left-right-line"></i> Transfer to Another Table
+          </button>
+
+          <button
+            *ngIf="selectedTable.status === 'OCCUPIED' || selectedTable.status === 'BILL_REQUESTED'"
+            class="dock-dropdown-item"
+            (click)="freeTable(selectedTable); closeTableSheet()"
+          >
+            <i class="ri-sparkling-line"></i> Mark Clean & Free Table
+          </button>
+
+          <button
+            class="dock-dropdown-item"
+            (click)="showQrForTable(selectedTable); showMoreTableActions = false"
+          >
+            <i class="ri-qr-code-line"></i> View QR Code / Tent Card
+          </button>
+
+          <div class="dock-dropdown-divider"></div>
+
+          <button
+            class="dock-dropdown-item text-danger"
+            (click)="deleteTable(selectedTable); showMoreTableActions = false"
+          >
+            <i class="ri-delete-bin-line"></i> Delete Table {{ selectedTable.table_number }}
+          </button>
+        </div>
       </div>
 
-      <div style="display: flex; flex-direction: column; gap: 10px;">
-        <button class="btn btn-primary" (click)="takeOrderForTable(selectedTable)">
-          <i class="ri-shopping-cart-2-line"></i> Take Order / Punch KOT (Table {{ selectedTable.table_number }})
-        </button>
-
-        <button *ngIf="selectedTable.status === 'AVAILABLE'" class="btn btn-secondary" (click)="occupyTable(selectedTable); selectedTable = null;">
-          🍽️ Mark as Occupied / Seat Guests
-        </button>
-
-        <button *ngIf="selectedTable.status === 'OCCUPIED' || selectedTable.status === 'BILL_REQUESTED'" class="btn btn-secondary" (click)="openQuickSettle(selectedTable)">
-          ⚡ Settle Bill Now (₹{{ getTableBillAmount(selectedTable) | number:'1.2-2' }})
-        </button>
-
-        <button *ngIf="selectedTable.status === 'OCCUPIED' || selectedTable.status === 'BILL_REQUESTED'" class="btn btn-secondary" (click)="goToBilling(selectedTable)">
-          🛒 Open POS Register
-        </button>
-
-        <button *ngIf="selectedTable.status === 'OCCUPIED' || selectedTable.status === 'BILL_REQUESTED'" class="btn btn-secondary" (click)="freeTable(selectedTable); selectedTable = null;">
-          ✨ Mark Clean & Available
-        </button>
-
-        <button class="btn btn-secondary" (click)="openTransferModal(selectedTable)">
-          ⇄ Transfer Order to Another Table
-        </button>
-
-        <button class="btn btn-secondary" (click)="showQrForTable(selectedTable)">
-          📱 View Table QR Code
-        </button>
-
-        <hr style="border: none; border-top: 1px solid #E2E8F0; margin: 8px 0;">
-
-        <!-- Delete Table Option -->
-        <button class="btn btn-danger-outline" style="border: 1px solid #FCA5A5; color: #DC2626; background: #FEF2F2;" (click)="deleteTable(selectedTable)">
-          <i class="ri-delete-bin-line"></i> Delete Table {{ selectedTable.table_number }}
-        </button>
-      </div>
+      <!-- Close Sheet Button -->
+      <button class="dock-close-icon" (click)="closeTableSheet()" title="Dismiss">
+        <i class="ri-close-line"></i>
+      </button>
     </div>
   </div>
 </div>

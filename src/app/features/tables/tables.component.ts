@@ -23,6 +23,7 @@ export class TablesComponent implements OnInit, OnDestroy {
 
   selectedFloorId: string = '';
   selectedTable: Table | null = null;
+  showMoreTableActions = false;
 
   showTransferModal = false;
   showQrModal = false;
@@ -106,6 +107,12 @@ export class TablesComponent implements OnInit, OnDestroy {
 
   selectTable(table: Table): void {
     this.selectedTable = table;
+    this.showMoreTableActions = false;
+  }
+
+  closeTableSheet(): void {
+    this.selectedTable = null;
+    this.showMoreTableActions = false;
   }
 
   getTableOrder(table: Table | null): Order | undefined {
@@ -122,13 +129,29 @@ export class TablesComponent implements OnInit, OnDestroy {
 
   takeOrderForTable(table: Table): void {
     const tableId = table.id;
+    // Auto-occupy available table when order taking is initiated
+    if (table.status === 'AVAILABLE') {
+      this.tableService.updateTableStatus(table.id, 'OCCUPIED');
+    }
     this.selectedTable = null;
+    this.showMoreTableActions = false;
     this.router.navigate(['/orders'], { queryParams: { tableId } });
+  }
+
+  printPreBillForTable(table: Table): void {
+    const order = this.getTableOrder(table);
+    if (!order) {
+      this.toast.warning(`No active running order to print for Table ${table.table_number}.`);
+      return;
+    }
+    this.printService.printOrderReceipt(order, this.tenantService.activeBranch, true);
+    this.toast.info(`Pre-bill receipt printed for Table ${table.table_number}!`, 'Pre-Bill Sent');
   }
 
   goToBilling(table: Table): void {
     const tableId = table.id;
     this.selectedTable = null;
+    this.showMoreTableActions = false;
     this.router.navigate(['/orders'], { queryParams: { tableId, settle: 'true' } });
   }
 

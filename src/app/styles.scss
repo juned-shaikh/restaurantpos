@@ -696,6 +696,12 @@ textarea {
   }
 
   /* Universal container overflow containment */
+  router-outlet {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
+  }
+
   html, body, .app-layout, .main-container, .page-content {
     max-width: 100vw !important;
     overflow-x: hidden !important;

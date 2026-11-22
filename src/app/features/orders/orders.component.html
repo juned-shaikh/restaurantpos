@@ -56,12 +56,16 @@
       <div
         *ngFor="let dish of filteredDishes"
         class="dish-card"
+        [class.in-cart]="getItemCartCount(dish.id) > 0"
         (click)="addToCart(dish)"
       >
         <div class="dish-card-inner">
           <div class="dish-header">
             <span class="diet-dot" [class.veg]="dish.is_veg" [class.nonveg]="!dish.is_veg"></span>
-            <span class="short-code">{{ dish.short_code }}</span>
+            <span class="cart-qty-badge" *ngIf="getItemCartCount(dish.id) > 0">
+              {{ getItemCartCount(dish.id) }} in cart
+            </span>
+            <span class="short-code" *ngIf="getItemCartCount(dish.id) === 0">{{ dish.short_code }}</span>
           </div>
           <div class="dish-name">{{ dish.name }}</div>
           <div class="dish-price">₹{{ dish.price | number:'1.2-2' }}</div>
@@ -105,7 +109,7 @@
           type="button"
           class="mode-tab-btn"
           [class.active]="orderType === 'DINE_IN'"
-          (click)="orderType = 'DINE_IN'; onTableSelect()"
+          (click)="setOrderMode('DINE_IN')"
         >
           <i class="ri-restaurant-line"></i> Dine-In
         </button>
@@ -113,7 +117,7 @@
           type="button"
           class="mode-tab-btn"
           [class.active]="orderType === 'TAKEAWAY'"
-          (click)="orderType = 'TAKEAWAY'; publishLiveTillState()"
+          (click)="setOrderMode('TAKEAWAY')"
         >
           <i class="ri-shopping-bag-3-line"></i> Takeaway
         </button>
@@ -121,7 +125,7 @@
           type="button"
           class="mode-tab-btn"
           [class.active]="orderType === 'DELIVERY'"
-          (click)="orderType = 'DELIVERY'; publishLiveTillState()"
+          (click)="setOrderMode('DELIVERY')"
         >
           <i class="ri-e-bike-2-line"></i> Delivery
         </button>
@@ -154,7 +158,7 @@
           <i class="ri-user-3-line"></i>
           <input
             type="text"
-            placeholder="Guest Name (e.g. Rahul)"
+            placeholder="Guest Name..."
             [(ngModel)]="customerName"
             (ngModelChange)="publishLiveTillState()"
           >
@@ -163,120 +167,140 @@
           <i class="ri-phone-line"></i>
           <input
             type="text"
-            placeholder="Phone (optional)"
+            placeholder="Phone Number (optional)..."
             [(ngModel)]="customerPhone"
           >
         </div>
       </div>
     </div>
 
-    <!-- Line Items Table -->
-    <div class="cart-items-box">
-      <div *ngIf="cartItems.length === 0" class="empty-state">
-        <div style="font-size: 36px; margin-bottom: 8px; color: #CBD5E1;"><i class="ri-shopping-cart-2-line"></i></div>
-        <div>Till is empty</div>
-        <p style="font-size: 11px; color: #94A3B8;">Click dishes from the menu to ring up an order</p>
+    <!-- SCROLLABLE MIDDLE AREA (Cart Items + Discount + Tax Breakdown) -->
+    <div class="cart-scroll-area">
+      <!-- Line Items Table -->
+      <div class="cart-items-box">
+        <div *ngIf="cartItems.length === 0" class="empty-state">
+          <div style="font-size: 36px; margin-bottom: 8px; color: #CBD5E1;"><i class="ri-shopping-cart-2-line"></i></div>
+          <div>Till is empty</div>
+          <p style="font-size: 11px; color: #94A3B8;">Click dishes from the menu to ring up an order</p>
+        </div>
+
+        <div *ngFor="let item of cartItems" class="cart-item-row">
+          <div class="item-meta">
+            <div class="item-title">{{ item.name }}</div>
+            <div class="item-rate">₹{{ item.unit_price | number:'1.2-2' }}</div>
+            
+            <!-- Selected Modifiers Chips -->
+            <div class="item-modifiers-summary" *ngIf="item.modifiers?.length || item.notes">
+              <span *ngFor="let m of item.modifiers" class="modifier-tag">
+                + {{ m.name }}
+                <i class="ri-close-line remove-mod-btn" (click)="removeModifier(item, m); $event.stopPropagation()"></i>
+              </span>
+              <span *ngIf="item.notes" class="note-tag">
+                <i class="ri-file-text-line"></i> {{ item.notes }}
+              </span>
+            </div>
+
+            <!-- Kitchen Sent Status Badge -->
+            <div style="margin-top: 4px; display: flex; gap: 6px; align-items: center;">
+              <span *ngIf="item.is_sent_to_kitchen" class="item-status-pill sent">
+                <i class="ri-check-double-line"></i> In Kitchen (Cooked/Cooking)
+              </span>
+              <span *ngIf="!item.is_sent_to_kitchen" class="item-status-pill new">
+                <i class="ri-sparkling-fill"></i> 🆕 New (Unsent)
+              </span>
+            </div>
+
+            <button type="button" class="add-mod-btn" (click)="openItemModifierModal(item)">
+              <i class="ri-edit-2-line"></i> {{ (item.modifiers.length || item.notes) ? 'Edit Modifiers' : '+ Modifiers / Note' }}
+            </button>
+          </div>
+          <div class="qty-stepper">
+            <button class="qty-btn" (click)="decreaseQty(item)">-</button>
+            <span class="qty-val">{{ item.quantity }}</span>
+            <button class="qty-btn" (click)="increaseQty(item)">+</button>
+          </div>
+          <div class="item-total">₹{{ item.total_price | number:'1.2-2' }}</div>
+        </div>
       </div>
 
-      <div *ngFor="let item of cartItems" class="cart-item-row">
-        <div class="item-meta">
-          <div class="item-title">{{ item.name }}</div>
-          <div class="item-rate">₹{{ item.unit_price | number:'1.2-2' }}</div>
-          
-          <!-- Selected Modifiers Chips -->
-          <div class="item-modifiers-summary" *ngIf="item.modifiers?.length || item.notes">
-            <span *ngFor="let m of item.modifiers" class="modifier-tag">
-              + {{ m.name }}
-              <i class="ri-close-line remove-mod-btn" (click)="removeModifier(item, m); $event.stopPropagation()"></i>
-            </span>
-            <span *ngIf="item.notes" class="note-tag">
-              <i class="ri-file-text-line"></i> {{ item.notes }}
-            </span>
+      <!-- Dual Discount & Summary Controls -->
+      <div class="cart-subtotal-panel" *ngIf="cartItems.length > 0">
+        <!-- Dual Discount: % and Flat ₹ Amount -->
+        <div class="discount-controls-box">
+          <div class="discount-inputs">
+            <span class="disc-label"><i class="ri-coupon-3-line"></i> Discount:</span>
+            <div style="display: flex; align-items: center; gap: 4px;">
+              <div class="disc-field">
+                <input
+                  type="number"
+                  [(ngModel)]="discountPct"
+                  (ngModelChange)="onDiscountPctChange()"
+                  min="0"
+                  max="100"
+                  placeholder="0"
+                  class="disc-input"
+                >
+                <span>%</span>
+              </div>
+              <span style="font-size: 11px; color: #94A3B8;">=</span>
+              <div class="disc-field">
+                <span>₹</span>
+                <input
+                  type="number"
+                  [(ngModel)]="discountAmount"
+                  (ngModelChange)="onDiscountAmountChange()"
+                  min="0"
+                  placeholder="0"
+                  class="disc-input"
+                >
+              </div>
+            </div>
           </div>
+        </div>
 
-          <!-- Kitchen Sent Status Badge -->
-          <div style="margin-top: 4px; display: flex; gap: 6px; align-items: center;">
-            <span *ngIf="item.is_sent_to_kitchen" class="item-status-pill sent">
-              <i class="ri-check-double-line"></i> In Kitchen (Cooked/Cooking)
-            </span>
-            <span *ngIf="!item.is_sent_to_kitchen" class="item-status-pill new">
-              <i class="ri-sparkling-fill"></i> 🆕 New (Unsent)
-            </span>
+        <!-- Compact Bill Breakdown (Scrolls naturally with middle area) -->
+        <div class="bill-summary-breakdown">
+          <div class="summary-row">
+            <span>Subtotal:</span>
+            <span>₹{{ taxDetails.subtotal | number:'1.2-2' }}</span>
           </div>
-
-          <button type="button" class="add-mod-btn" (click)="openItemModifierModal(item)">
-            <i class="ri-edit-2-line"></i> {{ (item.modifiers.length || item.notes) ? 'Edit Modifiers' : '+ Modifiers / Note' }}
-          </button>
+          <div class="summary-row text-success" *ngIf="taxDetails.discountAmount > 0">
+            <span>Discount ({{ discountPct }}%):</span>
+            <span>-₹{{ taxDetails.discountAmount | number:'1.2-2' }}</span>
+          </div>
+          <div class="summary-row tax-toggle-row" (click)="showTaxBreakdown = !showTaxBreakdown" title="Click to view/hide tax breakdown">
+            <span class="tax-toggle-label">
+              <span>Taxes & Round Off</span>
+              <i [class]="showTaxBreakdown ? 'ri-arrow-up-s-line' : 'ri-arrow-down-s-line'"></i>
+            </span>
+            <span>₹{{ (taxDetails.totalTax + taxDetails.roundOff) | number:'1.2-2' }}</span>
+          </div>
+          <!-- Expanded Tax details -->
+          <div class="tax-expanded-block" *ngIf="showTaxBreakdown">
+            <div class="summary-row sub-tax">
+              <span>CGST ({{ taxDetails.cgstRate }}%):</span>
+              <span>₹{{ taxDetails.cgstAmount | number:'1.2-2' }}</span>
+            </div>
+            <div class="summary-row sub-tax">
+              <span>SGST ({{ taxDetails.sgstRate }}%):</span>
+              <span>₹{{ taxDetails.sgstAmount | number:'1.2-2' }}</span>
+            </div>
+            <div class="summary-row sub-tax" *ngIf="taxDetails.roundOff !== 0">
+              <span>Round Off:</span>
+              <span>{{ taxDetails.roundOff > 0 ? '+' : '' }}₹{{ taxDetails.roundOff | number:'1.2-2' }}</span>
+            </div>
+          </div>
         </div>
-        <div class="qty-stepper">
-          <button class="qty-btn" (click)="decreaseQty(item)">-</button>
-          <span class="qty-val">{{ item.quantity }}</span>
-          <button class="qty-btn" (click)="increaseQty(item)">+</button>
-        </div>
-        <div class="item-total">₹{{ item.total_price | number:'1.2-2' }}</div>
       </div>
     </div>
 
-    <!-- Dual Discount & Summary Controls -->
-    <div class="cart-footer">
-      <!-- Dual Discount: % and Flat ₹ Amount -->
-      <div class="discount-controls-box" *ngIf="cartItems.length > 0">
-        <div class="discount-inputs">
-          <label>Discount:</label>
-          <div class="disc-field">
-            <input
-              type="number"
-              [(ngModel)]="discountPct"
-              (ngModelChange)="onDiscountPctChange()"
-              min="0"
-              max="100"
-              class="disc-input"
-            >
-            <span>%</span>
-          </div>
-          <span>=</span>
-          <div class="disc-field">
-            <span>₹</span>
-            <input
-              type="number"
-              [(ngModel)]="discountAmount"
-              (ngModelChange)="onDiscountAmountChange()"
-              min="0"
-              class="disc-input"
-            >
-          </div>
-        </div>
+    <!-- PINNED FIXED BOTTOM CHECKOUT DOCK (CAN NEVER BE CUT OFF) -->
+    <div class="cart-fixed-bottom" *ngIf="cartItems.length > 0">
+      <div class="total-row">
+        <span>TOTAL DUE:</span>
+        <span class="total-highlight">₹{{ grandTotal | number:'1.2-2' }}</span>
       </div>
 
-      <!-- Bill Breakdown -->
-      <div class="bill-summary-breakdown" *ngIf="cartItems.length > 0">
-        <div class="summary-row">
-          <span>Subtotal:</span>
-          <span>₹{{ taxDetails.subtotal | number:'1.2-2' }}</span>
-        </div>
-        <div class="summary-row text-success" *ngIf="taxDetails.discountAmount > 0">
-          <span>Discount ({{ discountPct }}%):</span>
-          <span>-₹{{ taxDetails.discountAmount | number:'1.2-2' }}</span>
-        </div>
-        <div class="summary-row">
-          <span>CGST (2.5%):</span>
-          <span>₹{{ taxDetails.cgstAmount | number:'1.2-2' }}</span>
-        </div>
-        <div class="summary-row">
-          <span>SGST (2.5%):</span>
-          <span>₹{{ taxDetails.sgstAmount | number:'1.2-2' }}</span>
-        </div>
-        <div class="summary-row" *ngIf="taxDetails.roundOff !== 0">
-          <span>Round Off:</span>
-          <span>{{ taxDetails.roundOff > 0 ? '+' : '' }}₹{{ taxDetails.roundOff | number:'1.2-2' }}</span>
-        </div>
-        <div class="total-row">
-          <span>TOTAL DUE:</span>
-          <span class="total-highlight">₹{{ grandTotal | number:'1.2-2' }}</span>
-        </div>
-      </div>
-
-      <!-- Actions: Pre-Bill Print, KOT Send, Settle -->
       <div class="cart-action-buttons">
         <div class="action-btn-row">
           <button
@@ -285,7 +309,7 @@
             (click)="printPreBill()"
             title="Prints bill for guest review without closing the table"
           >
-            <i class="ri-printer-line"></i> Print Bill (Pre-Check)
+            <i class="ri-printer-line"></i> Pre-Bill
           </button>
           <button
             class="btn btn-primary send-kitchen-btn"
@@ -298,7 +322,6 @@
         </div>
 
         <button
-          *ngIf="cartItems.length > 0"
           class="btn btn-success settle-btn"
           (click)="openPaymentModal()"
         >
@@ -371,13 +394,29 @@
         </div>
       </div>
 
-      <!-- TAB 2: CASH CALCULATOR -->
+      <!-- TAB 2: CASH CALCULATOR (With Quick Cash Chips & Huge Change Due) -->
       <div *ngIf="paymentMode === 'CASH'" style="padding: 10px 0;">
         <label style="font-size: 13px; font-weight: 600; display: block; margin-bottom: 6px;">Cash Tendered (₹):</label>
-        <input type="number" [(ngModel)]="cashReceived" class="form-control" style="font-size: 18px; font-weight: 700;">
-        <div style="margin-top: 12px; padding: 12px; background: #F1F5F9; border-radius: 8px; display: flex; justify-content: space-between;">
-          <span>Change Due to Guest:</span>
-          <strong style="color: #16A34A; font-size: 16px;">₹{{ cashChangeDue | number:'1.2-2' }}</strong>
+        <input type="number" [(ngModel)]="cashReceived" class="form-control" style="font-size: 20px; font-weight: 800; color: #0F172A;">
+        
+        <!-- Quick Smart Cash Tender Chips -->
+        <div class="quick-cash-chips-row">
+          <button
+            type="button"
+            *ngFor="let amt of quickCashSuggestions"
+            class="cash-chip-btn"
+            (click)="setQuickCash(amt)"
+          >
+            ₹{{ amt }}
+          </button>
+          <button type="button" class="cash-chip-btn add-chip" (click)="addQuickCash(50)">+₹50</button>
+          <button type="button" class="cash-chip-btn add-chip" (click)="addQuickCash(100)">+₹100</button>
+          <button type="button" class="cash-chip-btn add-chip" (click)="addQuickCash(500)">+₹500</button>
+        </div>
+
+        <div class="change-due-box">
+          <span style="font-size: 13px; color: #166534; font-weight: 700;">Change Due to Guest:</span>
+          <strong style="color: #15803D; font-size: 22px; font-weight: 800;">₹{{ cashChangeDue | number:'1.2-2' }}</strong>
         </div>
       </div>
 

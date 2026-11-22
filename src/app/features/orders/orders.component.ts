@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy } from '@angular/core';
+import { Component, OnInit, OnDestroy, HostListener } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { MenuService } from '../../core/services/menu.service';
@@ -43,6 +43,7 @@ export class OrdersComponent implements OnInit, OnDestroy {
   customerName: string = '';
   customerPhone: string = '';
   mobileActiveTab: 'menu' | 'cart' = 'menu';
+  showTaxBreakdown: boolean = false;
 
   // Custom Dropdown Option Sets
   orderTypeOptions: SelectOption[] = [
@@ -153,11 +154,8 @@ export class OrdersComponent implements OnInit, OnDestroy {
     this.subs.add(
       this.tableService.tables$.subscribe(t => {
         this.tables = t;
-        if (t.length > 0 && !this.selectedTableId) {
-          const activeTable = t.find(tbl => tbl.status === 'OCCUPIED' || tbl.status === 'BILL_REQUESTED') || t[0];
-          this.selectedTableId = activeTable.id;
-          this.onTableSelect();
-        }
+        // Never auto-select or auto-load an occupied table's running bill behind the cashier's back.
+        // A table is only loaded when explicitly navigated from /tables (?tableId=...) or selected via dropdown.
       })
     );
 
@@ -181,6 +179,24 @@ export class OrdersComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.subs.unsubscribe();
+  }
+
+  setOrderMode(mode: Order['order_type']): void {
+    if (this.orderType === mode) return;
+
+    this.orderType = mode;
+
+    if (mode === 'DINE_IN') {
+      // When switching to Dine-in, start with clean state and let cashier select table deliberately
+      this.selectedTableId = '';
+      this.resetCartState();
+    } else {
+      // Switching to Takeaway or Delivery: detach from Dine-In table and reset cart cleanly
+      this.selectedTableId = '';
+      this.resetCartState();
+      this.customerName = '';
+      this.customerPhone = '';
+    }
   }
 
   onTableSelect(): void {
@@ -397,6 +413,67 @@ export class OrdersComponent implements OnInit, OnDestroy {
 
   get cashChangeDue(): number {
     return this.changeToReturn;
+  }
+
+  getItemCartCount(dishId: string): number {
+    const item = this.cartItems.find(i => (i as any).dish_id === dishId || (i as any).id === dishId || (i as any).menu_item_id === dishId);
+    return item ? item.quantity : 0;
+  }
+
+  setQuickCash(amount: number): void {
+    this.cashReceived = amount;
+  }
+
+  addQuickCash(increment: number): void {
+    this.cashReceived = (Number(this.cashReceived) || 0) + increment;
+  }
+
+  get quickCashSuggestions(): number[] {
+    const total = this.activeOrderToSettle?.total_amount || this.grandTotal;
+    const suggestions: number[] = [];
+    const exact = Math.ceil(total);
+    if (exact > 0) suggestions.push(exact);
+
+    const candidates = [50, 100, 200, 500, 1000, 2000];
+    for (const c of candidates) {
+      if (c > total && suggestions.length < 4 && !suggestions.includes(c)) {
+        suggestions.push(c);
+      }
+    }
+    return suggestions;
+  }
+
+  @HostListener('window:keydown', ['$event'])
+  handleKeyboardShortcuts(event: KeyboardEvent): void {
+    const target = event.target as HTMLElement;
+    const isInput = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT');
+
+    if (event.key === 'Escape') {
+      if (this.showPaymentModal) { this.showPaymentModal = false; event.preventDefault(); return; }
+      if (this.showModifierModal) { this.showModifierModal = false; event.preventDefault(); return; }
+    }
+
+    if (event.key === 'F8') {
+      event.preventDefault();
+      if (this.cartItems.length > 0 && (!this.activeOrderToSettle || this.unsentCartCount > 0)) {
+        this.sendOrderToKitchen();
+      }
+      return;
+    }
+
+    if (event.key === 'F9') {
+      event.preventDefault();
+      if (this.cartItems.length > 0) {
+        this.openPaymentModal();
+      }
+      return;
+    }
+
+    if ((event.key === 'F1' || (event.ctrlKey && event.key === 'k')) && !isInput) {
+      event.preventDefault();
+      const searchInput = document.querySelector('.search-field') as HTMLInputElement;
+      if (searchInput) searchInput.focus();
+    }
   }
 
   addSplitTender(mode: 'CASH' | 'UPI' | 'CARD', amount: number): void {
