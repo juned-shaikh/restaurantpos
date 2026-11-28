@@ -48,19 +48,16 @@
     width: 100% !important;
     max-width: 100% !important;
     min-width: 0 !important;
-    overflow-x: auto !important;
-    flex-wrap: nowrap !important;
-    white-space: nowrap !important;
-    -webkit-overflow-scrolling: touch !important;
-    scrollbar-width: none !important;
-    padding-bottom: 4px !important;
-
-    &::-webkit-scrollbar {
-      display: none !important;
-    }
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 6px !important;
 
     .filter-pill, .btn {
-      flex-shrink: 0 !important;
+      flex: 1 1 auto !important;
+      text-align: center !important;
+      justify-content: center !important;
+      font-size: 12px !important;
+      padding: 6px 10px !important;
       white-space: nowrap !important;
     }
   }
@@ -86,7 +83,13 @@
 
 @media (max-width: 600px) {
   .metrics-row {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+
+  .metric-card {
+    padding: 12px !important;
   }
 }
 

@@ -2,8 +2,8 @@
   <!-- View Header -->
   <div class="view-header">
     <div>
-      <div style="display: flex; align-items: center; gap: 10px;">
-        <h2>Accounting & Financial Governance</h2>
+      <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; margin-bottom: 4px;">
+        <h2 style="margin: 0;">Accounting & Financial Governance</h2>
         <span class="badge" [class.badge-available]="isCloudConnected" [class.badge-reserved]="!isCloudConnected" style="font-size: 11px; padding: 3px 8px;">
           <i [class]="isCloudConnected ? 'ri-cloud-line' : 'ri-hard-drive-2-line'"></i>
           {{ isCloudConnected ? 'Supabase Cloud Synced' : 'Offline Cache Active' }}
@@ -14,7 +14,7 @@
       </p>
     </div>
 
-    <div class="accounting-nav-tabs horizontal-scroll-tabs">
+    <div class="accounting-nav-tabs">
       <button class="btn btn-sm" [class.btn-primary]="activeTab === 'cashclose'" [class.btn-secondary]="activeTab !== 'cashclose'" (click)="activeTab = 'cashclose'">
         <i class="ri-safe-2-line"></i> Nightly Cash Close
       </button>
@@ -39,8 +39,10 @@
   <!-- Sleek Financial Period Selector Bar -->
   <div class="period-filter-row">
     <div class="period-filter-left">
-      <i class="ri-calendar-2-line" style="color: #881337; font-size: 18px;"></i>
-      <span class="period-title-label">Financial Period:</span>
+      <div style="display: flex; align-items: center; gap: 6px;">
+        <i class="ri-calendar-2-line" style="color: #881337; font-size: 18px;"></i>
+        <span class="period-title-label">Financial Period:</span>
+      </div>
       <div class="period-select-box">
         <app-custom-select
           [options]="periodOptions"

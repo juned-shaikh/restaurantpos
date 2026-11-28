@@ -22,20 +22,15 @@
 .accounting-nav-tabs {
   display: flex;
   align-items: center;
-  gap: 8px;
-  overflow-x: auto;
-  white-space: nowrap;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: none;
-  padding-bottom: 4px;
+  flex-wrap: wrap !important;
+  gap: 6px;
+  width: 100%;
   max-width: 100%;
-
-  &::-webkit-scrollbar {
-    display: none;
-  }
 
   button, .btn {
     flex-shrink: 0;
+    font-size: 12px;
+    padding: 6px 10px;
   }
 }
 
@@ -373,11 +368,27 @@
 
 @media (max-width: 480px) {
   .live-pos-strip {
-    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
   }
 
   .pos-stat-card {
-    padding: 12px 14px !important;
+    padding: 10px !important;
+    gap: 8px !important;
+
+    .stat-icon {
+      width: 32px !important;
+      height: 32px !important;
+      font-size: 15px !important;
+    }
+
+    .stat-label {
+      font-size: 10px !important;
+    }
+
+    .stat-value {
+      font-size: 14px !important;
+    }
   }
 
   .cashclose-layout {

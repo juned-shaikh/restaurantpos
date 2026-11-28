@@ -315,7 +315,8 @@
     display: none; /* Show only dot on phone screens */
   }
   .sync-badge {
-    padding: 6px;
-    border-radius: 50%;
+    padding: 4px 8px;
+    border-radius: 9999px;
+    gap: 6px;
   }
 }

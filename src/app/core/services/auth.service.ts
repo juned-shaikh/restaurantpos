@@ -267,6 +267,69 @@ export class AuthService {
       } catch (e) {
         console.warn('⚠️ [AuthService] RPC PIN auth attempt notice:', e);
       }
+
+      // 2b. Cloud app_users lookup by Email or Phone (handles accounts created in app_users without Supabase Auth or shared 4-digit PINs)
+      try {
+        let matchedDbUser: any = null;
+        if (identifier.includes('@')) {
+          const { data: emailRows } = await this.supabaseService
+            .from('app_users')
+            .select('*')
+            .ilike('email', identifier)
+            .limit(1);
+          if (emailRows && emailRows.length > 0) {
+            matchedDbUser = emailRows[0];
+          }
+        } else if (cleanPhone.length >= 8) {
+          const { data: phoneRows } = await this.supabaseService
+            .from('app_users')
+            .select('*')
+            .ilike('phone', `%${cleanPhone.slice(-10)}%`)
+            .limit(1);
+          if (phoneRows && phoneRows.length > 0) {
+            matchedDbUser = phoneRows[0];
+          }
+        }
+
+        if (matchedDbUser && matchedDbUser.is_active !== false) {
+          const pwdHash = await this.sha256Hex(pwd);
+          const storedPwd = String(matchedDbUser.password || '').trim();
+          const storedPin = String(matchedDbUser.pin || '').trim();
+          const storedManagerPin = String(matchedDbUser.manager_pin || '').trim();
+
+          const isMatch =
+            (storedPwd && (storedPwd === pwd || storedPwd.toLowerCase() === pwdHash)) ||
+            (storedPin && storedPin === pwd) ||
+            (storedManagerPin && storedManagerPin === pwd);
+
+          if (isMatch) {
+            const dbStaffUser: AppUser = {
+              id: matchedDbUser.id,
+              organization_id: matchedDbUser.organization_id || 'org-default',
+              branch_id: matchedDbUser.branch_id || 'branch-01',
+              full_name: matchedDbUser.full_name || identifier.split('@')[0] || 'User',
+              email: matchedDbUser.email || '',
+              phone: matchedDbUser.phone || '',
+              role: (matchedDbUser.role as UserRole) || 'CASHIER',
+              hourly_rate: Number(matchedDbUser.hourly_rate) || 0,
+              is_active: true,
+              last_login_at: new Date().toISOString(),
+              created_at: matchedDbUser.created_at || new Date().toISOString()
+            };
+
+            this.setSessionUser(dbStaffUser);
+            try {
+              this.supabaseService.from('app_users')
+                .update({ last_login_at: new Date().toISOString() })
+                .eq('id', dbStaffUser.id);
+            } catch {}
+
+            return { success: true, role: dbStaffUser.role, route: this.getDefaultRoute(dbStaffUser.role) };
+          }
+        }
+      } catch (dbErr) {
+        console.warn('⚠️ [AuthService] Cloud app_users lookup notice:', dbErr);
+      }
     }
 
     // 3. Local offline staff verification (strictly for registered active accounts on this device)
@@ -525,6 +588,19 @@ export class AuthService {
       full_name: name
     };
     this.setSessionUser(updated);
+  }
+
+  private async sha256Hex(value: string): Promise<string> {
+    try {
+      if (typeof crypto !== 'undefined' && crypto.subtle) {
+        const data = new TextEncoder().encode(value);
+        const hashBuffer = await crypto.subtle.digest('SHA-256', data);
+        return Array.from(new Uint8Array(hashBuffer))
+          .map(b => b.toString(16).padStart(2, '0'))
+          .join('');
+      }
+    } catch {}
+    return '';
   }
 
   private getDefaultRoute(role: UserRole): string {

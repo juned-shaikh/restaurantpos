@@ -62,14 +62,14 @@
 /* Mobile & Tablet Responsive Adjustments */
 @media (max-width: 768px) {
   .page-content {
-    padding: 6px 6px 10px 6px;
+    padding: 12px 12px 24px 12px;
     overflow-y: auto;
   }
 }
 
 @media (max-width: 480px) {
   .page-content {
-    padding: 4px 4px 8px 4px;
+    padding: 10px 10px 20px 10px;
     overflow-y: auto;
   }
 }
