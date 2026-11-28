@@ -28,6 +28,7 @@ export class SidebarComponent implements OnInit {
   isMobileOpen = false;
 
   navItems: NavItem[] = [
+    { label: 'Super Admin SaaS', route: '/super-admin', icon: 'ri-vip-crown-line', roles: ['SUPER_ADMIN'] },
     { label: 'Dashboard', route: '/analytics', icon: 'ri-dashboard-3-line', roles: ['SUPER_ADMIN', 'ORG_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'] },
     { label: 'Point of Sale', route: '/orders', icon: 'ri-shopping-cart-2-line', roles: ['SUPER_ADMIN', 'ORG_ADMIN', 'BRANCH_MANAGER', 'CASHIER', 'WAITER'] },
     { label: 'Tables', route: '/tables', icon: 'ri-layout-grid-line', roles: ['SUPER_ADMIN', 'ORG_ADMIN', 'BRANCH_MANAGER', 'WAITER', 'CASHIER'], flag: 'enable_tables' },
@@ -35,9 +36,11 @@ export class SidebarComponent implements OnInit {
     { label: 'Kitchen Display', route: '/kds', icon: 'ri-fire-line', badge: 'LIVE', roles: ['SUPER_ADMIN', 'ORG_ADMIN', 'BRANCH_MANAGER', 'KITCHEN_CHEF'], flag: 'enable_kds' },
     { label: 'Customers', route: '/crm', icon: 'ri-user-heart-line', roles: ['SUPER_ADMIN', 'ORG_ADMIN', 'BRANCH_MANAGER', 'CASHIER'], flag: 'enable_crm' },
     { label: 'Inventory', route: '/inventory', icon: 'ri-box-3-line', roles: ['SUPER_ADMIN', 'ORG_ADMIN', 'BRANCH_MANAGER', 'STORE_KEEPER', 'KITCHEN_CHEF'], flag: 'enable_inventory' },
+    { label: 'Procurement', route: '/procurement', icon: 'ri-truck-line', roles: ['SUPER_ADMIN', 'ORG_ADMIN', 'BRANCH_MANAGER', 'STORE_KEEPER'], flag: 'enable_inventory' },
     { label: 'Staff Management', route: '/staff', icon: 'ri-team-line', roles: ['SUPER_ADMIN', 'ORG_ADMIN', 'BRANCH_MANAGER'], flag: 'enable_staff' },
     { label: 'Accounting & Cash', route: '/accounting', icon: 'ri-money-rupee-circle-line', roles: ['SUPER_ADMIN', 'ORG_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT', 'CASHIER'], flag: 'enable_accounting' },
     { label: 'Online QR Dine-in', route: '/qr-order', icon: 'ri-qr-code-line', roles: ['SUPER_ADMIN', 'ORG_ADMIN', 'BRANCH_MANAGER', 'WAITER', 'CASHIER'], flag: 'enable_qr' },
+    { label: 'Customer Display', route: '/customer-display', icon: 'ri-tv-2-line', roles: ['SUPER_ADMIN', 'ORG_ADMIN', 'BRANCH_MANAGER', 'CASHIER'] },
     { label: 'Settings', route: '/admin', icon: 'ri-settings-4-line', roles: ['SUPER_ADMIN', 'ORG_ADMIN', 'BRANCH_MANAGER'] }
   ];
 
