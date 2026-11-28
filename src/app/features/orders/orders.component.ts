@@ -599,10 +599,13 @@ export class OrdersComponent implements OnInit, OnDestroy {
       // Check if cashier added new dishes to cart without explicitly clicking "Send to Kitchen" first
       const unsentItems = this.cartItems.filter(i => !i.is_sent_to_kitchen);
       if (unsentItems.length > 0) {
-        // Automatically commit pending dishes to the active running bill so they are NEVER omitted from the final invoice
-        existing = this.orderService.appendItemsToRunningOrder(existing.id, unsentItems);
+        // Automatically commit pending dishes (and any updated discount) to the active running bill
+        existing = this.orderService.appendItemsToRunningOrder(existing.id, unsentItems, this.discountPct);
         this.cartItems = existing.items.map(it => ({ ...it, is_sent_to_kitchen: true }));
         this.toast.info(`Committed ${unsentItems.length} pending dish(es) to bill before payment.`, 'Bill Updated');
+      } else if (this.cartItems.length > 0 && (existing.discount_pct || 0) !== (this.discountPct || 0)) {
+        // Sync updated discount to running order so payment modal, QR & invoice reflect the exact discount
+        existing = this.orderService.applyDiscountToOrder(existing.id, this.discountPct);
       }
 
       this.activeOrderToSettle = existing;
@@ -695,8 +698,9 @@ export class OrdersComponent implements OnInit, OnDestroy {
       );
     }
 
-    // Auto print final tax invoice receipt
-    this.printService.printOrderReceipt(settledOrder, this.tenantService.activeBranch, false);
+    // Auto print final tax invoice receipt using the updated settled order (with payment details & is_settled = true)
+    const printedOrder = this.orderService.getOrderById(settledOrder.id) || settledOrder;
+    this.printService.printOrderReceipt(printedOrder, this.tenantService.activeBranch, false);
 
     this.showPaymentModal = false;
     this.activeOrderToSettle = null;

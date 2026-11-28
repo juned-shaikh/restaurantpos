@@ -330,7 +330,9 @@ export class KdsService {
         id: prevTicket.id,
         kot_number: newTicket.kot_number || prevTicket.kot_number,
         items: [...prevTicket.items, ...newItemsToAppend],
-        status: prevTicket.status === 'BUMPED' ? 'PENDING' : (prevTicket.status || 'PENDING')
+        status: newItemsToAppend.length > 0 || prevTicket.status === 'BUMPED'
+          ? 'PENDING'
+          : (prevTicket.status || 'PENDING')
       };
 
       const updated = [...existing];

@@ -339,19 +339,30 @@ export class OrderService {
     try {
       const client = this.supabaseService.client;
       if (client) {
-        await this.supabaseService.from('orders').update({
+        const { error } = await this.supabaseService.from('orders').update({
           items: order.items,
           subtotal: order.subtotal,
+          discount_pct: order.discount_pct || 0,
           discount_amount: order.discount_amount,
           taxable_amount: order.taxable_amount,
           cgst_amount: order.cgst_amount,
           sgst_amount: order.sgst_amount,
           round_off: order.round_off,
           total_amount: order.total_amount,
+          kot_count: order.kot_count || 1,
           status: order.status
         }).eq('id', order.id);
+
+        if (error) {
+          console.warn('⚠️ [OrderService] Cloud order update failed, queueing offline:', error.message || error);
+          this.offlineSync.queueOrder(order);
+        }
+      } else {
+        this.offlineSync.queueOrder(order);
       }
-    } catch (e) {}
+    } catch (e) {
+      this.offlineSync.queueOrder(order);
+    }
   }
 
   private async settleOrderInSupabase(orderId: string, paymentOrPayments: PaymentRecord | PaymentRecord[]): Promise<void> {
@@ -550,6 +561,16 @@ export class OrderService {
     return String(nextNum);
   }
 
+  private calculateOrderTotals(items: OrderItem[], discountPct: number = 0) {
+    const branch = this.tenantService.activeBranch;
+    const cgstPct = typeof branch?.default_cgst_pct === 'number' ? branch.default_cgst_pct : 2.5;
+    const sgstPct = typeof branch?.default_sgst_pct === 'number' ? branch.default_sgst_pct : 2.5;
+    const isInclusive = branch?.is_tax_inclusive === true;
+    const rawSubtotal = items.reduce((sum, item) => sum + item.total_price, 0);
+    const taxRes = this.taxCalculator.calculateTax(rawSubtotal, discountPct, cgstPct, sgstPct, isInclusive);
+    return { rawSubtotal, taxRes, branch };
+  }
+
   /**
    * Places a new order or automatically merges additional items into an existing running table bill
    */
@@ -566,17 +587,11 @@ export class OrderService {
     if (tableId && (orderType === 'DINE_IN' || orderType === 'QR_ORDER')) {
       const existingOrder = this.getOrderByTableId(tableId);
       if (existingOrder) {
-        return this.appendItemsToRunningOrder(existingOrder.id, items);
+        return this.appendItemsToRunningOrder(existingOrder.id, items, discountPct);
       }
     }
 
-    const branch = this.tenantService.activeBranch;
-    const cgstPct = typeof branch?.default_cgst_pct === 'number' ? branch.default_cgst_pct : 2.5;
-    const sgstPct = typeof branch?.default_sgst_pct === 'number' ? branch.default_sgst_pct : 2.5;
-    const isInclusive = branch?.is_tax_inclusive === true;
-
-    const rawSubtotal = items.reduce((sum, item) => sum + item.total_price, 0);
-    const taxRes = this.taxCalculator.calculateTax(rawSubtotal, discountPct, cgstPct, sgstPct, isInclusive);
+    const { rawSubtotal, taxRes, branch } = this.calculateOrderTotals(items, discountPct);
 
     // Ensure all items in initial order have unique IDs and are stamped as sent to kitchen
     const stampedItems: OrderItem[] = items.map((it, idx) => ({
@@ -655,7 +670,7 @@ export class OrderService {
    * Appends additional dishes to an existing running table bill (Round 2 / Additional Order)
    * Sends KOT to kitchen ONLY for the newly added items so chef doesn't re-cook old dishes.
    */
-  appendItemsToRunningOrder(orderId: string, itemsToAdd: OrderItem[]): Order {
+  appendItemsToRunningOrder(orderId: string, itemsToAdd: OrderItem[], discountPct?: number): Order {
     const existing = this.getOrderById(orderId);
     if (!existing) throw new Error('Existing order not found');
 
@@ -682,20 +697,15 @@ export class OrderService {
       return existing;
     }
 
-    // Recalculate consolidated bill with branch tax settings
-    const branch = this.tenantService.activeBranch;
-    const cgstPct = typeof branch?.default_cgst_pct === 'number' ? branch.default_cgst_pct : 2.5;
-    const sgstPct = typeof branch?.default_sgst_pct === 'number' ? branch.default_sgst_pct : 2.5;
-    const isInclusive = branch?.is_tax_inclusive === true;
-
-    const rawSubtotal = mergedItems.reduce((sum, item) => sum + item.total_price, 0);
-    const taxRes = this.taxCalculator.calculateTax(rawSubtotal, existing.discount_pct || 0, cgstPct, sgstPct, isInclusive);
+    const effectiveDiscount = discountPct !== undefined ? discountPct : (existing.discount_pct || 0);
+    const { rawSubtotal, taxRes } = this.calculateOrderTotals(mergedItems, effectiveDiscount);
     const currentRound = (existing.kot_count || 1) + 1;
 
     const updatedOrder: Order = {
       ...existing,
       items: mergedItems,
       subtotal: rawSubtotal,
+      discount_pct: effectiveDiscount,
       discount_amount: taxRes.discountAmount,
       taxable_amount: taxRes.taxableAmount,
       cgst_amount: taxRes.cgstAmount,
@@ -744,29 +754,58 @@ export class OrderService {
   }
 
   /**
-   * Settle payment (Cash, UPI QR, Card) and mark order complete
+   * Recalculates and applies an updated discount percentage to an unsettled running order
    */
-  settleOrder(orderId: string, paymentMode: PaymentRecord['payment_mode'], amountPaid: number, txnRef?: string): void {
-    const order = this.getOrderById(orderId);
-    if (!order) return;
+  applyDiscountToOrder(orderId: string, discountPct: number): Order {
+    const existing = this.getOrderById(orderId);
+    if (!existing || existing.is_settled) return existing as Order;
 
-    const payment: PaymentRecord = {
-      order_id: orderId,
-      payment_mode: paymentMode,
-      amount: amountPaid,
-      transaction_ref: txnRef,
-      created_at: new Date().toISOString()
+    const cleanPct = Math.max(0, Math.min(100, Number(discountPct) || 0));
+    const { rawSubtotal, taxRes } = this.calculateOrderTotals(existing.items, cleanPct);
+
+    const updatedOrder: Order = {
+      ...existing,
+      subtotal: rawSubtotal,
+      discount_pct: cleanPct,
+      discount_amount: taxRes.discountAmount,
+      taxable_amount: taxRes.taxableAmount,
+      cgst_amount: taxRes.cgstAmount,
+      sgst_amount: taxRes.sgstAmount,
+      round_off: taxRes.roundOff,
+      total_amount: taxRes.grandTotal
     };
 
+    this.activeOrdersSubject.next(this.activeOrders.map(o => o.id === orderId ? updatedOrder : o));
+    this.persistOrdersLocally();
+    this.updateOrderInSupabase(updatedOrder);
+
+    if (existing.table_id) {
+      this.tableService.updateTableStatus(existing.table_id, 'OCCUPIED', updatedOrder.total_amount, updatedOrder.id);
+    }
+
+    return updatedOrder;
+  }
+
+  private finalizeOrderSettlement(
+    orderId: string,
+    paymentMode: PaymentRecord['payment_mode'] | 'SPLIT',
+    paymentsToAdd: PaymentRecord[],
+    totalPaid: number
+  ): void {
+    const order = this.getOrderById(orderId);
+    // Idempotency guard: prevent double settlement & duplicate stock deduction
+    if (!order || order.is_settled) return;
+
+    const settledAt = new Date().toISOString();
     const updated = this.activeOrders.map(o => {
       if (o.id === orderId) {
         return {
           ...o,
           is_settled: true,
           status: 'SETTLED' as const,
-          settled_at: new Date().toISOString(),
-          payment_mode: paymentMode,
-          payments: [...(o.payments || []), payment]
+          settled_at: settledAt,
+          payment_mode: paymentMode as any,
+          payments: [...(o.payments || []), ...paymentsToAdd]
         };
       }
       return o;
@@ -774,20 +813,19 @@ export class OrderService {
 
     this.activeOrdersSubject.next(updated);
     this.persistOrdersLocally();
-    this.settleOrderInSupabase(orderId, payment);
+    this.settleOrderInSupabase(orderId, paymentsToAdd.length === 1 ? paymentsToAdd[0] : paymentsToAdd);
 
-    // Free up table if dine-in
     if (order.table_id) {
       this.tableService.updateTableStatus(order.table_id, 'AVAILABLE', 0);
     }
 
-    // Automatically deduct sold items from inventory stock
+    // Deduct sold items from inventory stock exactly once
     this.inventoryService.deductStockForOrderItems(order.items);
 
     const settleInfo = {
       orderId,
-      amount: amountPaid,
-      mode: paymentMode,
+      amount: totalPaid,
+      mode: String(paymentMode),
       orderNo: order.order_number
     };
     this.orderSettledSubject.next(settleInfo);
@@ -812,74 +850,35 @@ export class OrderService {
   }
 
   /**
+   * Settle payment (Cash, UPI QR, Card) and mark order complete
+   */
+  settleOrder(orderId: string, paymentMode: PaymentRecord['payment_mode'], amountPaid: number, txnRef?: string): void {
+    const payment: PaymentRecord = {
+      order_id: orderId,
+      payment_mode: paymentMode,
+      amount: amountPaid,
+      transaction_ref: txnRef,
+      created_at: new Date().toISOString()
+    };
+    this.finalizeOrderSettlement(orderId, paymentMode, [payment], amountPaid);
+  }
+
+  /**
    * Settle payment with split modes (e.g. part Cash + part UPI)
    */
   settleOrderWithSplitPayments(orderId: string, splitPayments: PaymentRecord[]): void {
-    const order = this.getOrderById(orderId);
-    if (!order) return;
-
     const totalPaid = splitPayments.reduce((sum, p) => sum + p.amount, 0);
-
-    const updated = this.activeOrders.map(o => {
-      if (o.id === orderId) {
-        return {
-          ...o,
-          is_settled: true,
-          status: 'SETTLED' as const,
-          settled_at: new Date().toISOString(),
-          payment_mode: 'SPLIT' as any,
-          payments: splitPayments
-        };
-      }
-      return o;
-    });
-
-    this.activeOrdersSubject.next(updated);
-    this.persistOrdersLocally();
-    this.settleOrderInSupabase(orderId, splitPayments);
-
-    // Free up table if dine-in
-    if (order.table_id) {
-      this.tableService.updateTableStatus(order.table_id, 'AVAILABLE', 0);
-    }
-
-    // Automatically deduct sold items from inventory stock
-    this.inventoryService.deductStockForOrderItems(order.items);
-
-    const settleInfo = {
-      orderId,
-      amount: totalPaid,
-      mode: 'SPLIT',
-      orderNo: order.order_number
-    };
-    this.orderSettledSubject.next(settleInfo);
-    try {
-      localStorage.removeItem(this.STORAGE_KEY);
-    } catch (e) {}
-
-    if (this.broadcastChannel) {
-      try {
-        this.broadcastChannel.postMessage({
-          type: 'ORDER_SETTLED',
-          payload: settleInfo
-        });
-        this.broadcastChannel.postMessage({
-          type: 'LIVE_CART_UPDATE',
-          payload: null
-        });
-      } catch (e) {}
-    }
-
-    this.soundService.playPaymentSuccess();
+    this.finalizeOrderSettlement(orderId, 'SPLIT', splitPayments, totalPaid);
   }
 
   // QR Guest Service Requests
   submitGuestRequest(tableId: string, tableNumber: string, requestType: GuestRequest['request_type'], notes?: string): void {
     const orgId = this.tenantService.currentOrg?.id || 'org-default';
+    const branchId = this.tenantService.activeBranch?.id || 'branch-01';
     const req: GuestRequest = {
       id: `gr-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
       organization_id: orgId,
-      branch_id: 'branch-01',
+      branch_id: branchId,
       table_id: tableId,
       table_number: tableNumber,
       request_type: requestType,
