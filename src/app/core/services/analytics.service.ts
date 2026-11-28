@@ -10,6 +10,7 @@ import { Order } from '../models/order.model';
 import { Table } from '../models/table.model';
 import { KotTicket } from '../models/kds.model';
 import { Customer } from '../models/crm.model';
+import { getLocalDateString, toLocalDateString } from '../utils/date.util';
 
 export interface TableBreakdown {
   available: number;
@@ -113,26 +114,28 @@ export class AnalyticsService {
     });
   }
 
+  private getOrderPaymentAmount(order: Order, mode: 'CASH' | 'UPI'): number {
+    if (order.payments && order.payments.length > 0) {
+      return order.payments
+        .filter(p => p.payment_mode === mode)
+        .reduce((s, p) => s + (Number(p.amount) || 0), 0);
+    }
+    if (order.payment_mode === mode) {
+      return Number(order.total_amount) || 0;
+    }
+    return 0;
+  }
+
   private computeDashboardKPIs(orders: Order[], tables: Table[], tickets: KotTicket[]): void {
-    const todayStr = new Date().toISOString().split('T')[0];
-    const todayOrders = orders.filter(o => o.created_at && o.created_at.startsWith(todayStr));
+    const todayStr = getLocalDateString();
+    const todayOrders = orders.filter(
+      o => o.status !== 'CANCELLED' && toLocalDateString(o.created_at) === todayStr
+    );
     const settledOrders = todayOrders.filter(o => o.is_settled || o.status === 'SETTLED');
 
     const liveSettledSales = settledOrders.reduce((sum, o) => sum + (Number(o.total_amount) || 0), 0);
-
-    const liveCashSales = settledOrders.reduce((sum, o) => {
-      if (o.payments && o.payments.length > 0) {
-        return sum + (o.payments.filter(p => p.payment_mode === 'CASH').reduce((s, p) => s + (Number(p.amount) || 0), 0));
-      }
-      return sum;
-    }, 0);
-
-    const liveUpiSales = settledOrders.reduce((sum, o) => {
-      if (o.payments && o.payments.length > 0) {
-        return sum + (o.payments.filter(p => p.payment_mode === 'UPI').reduce((s, p) => s + (Number(p.amount) || 0), 0));
-      }
-      return sum;
-    }, 0);
+    const liveCashSales = settledOrders.reduce((sum, o) => sum + this.getOrderPaymentAmount(o, 'CASH'), 0);
+    const liveUpiSales = settledOrders.reduce((sum, o) => sum + this.getOrderPaymentAmount(o, 'UPI'), 0);
 
     const activeTables = tables.filter(t => t.status === 'OCCUPIED' || t.status === 'BILL_REQUESTED').length;
     const totalTables = tables.length;
@@ -209,6 +212,7 @@ export class AnalyticsService {
     ];
 
     for (const ord of orders) {
+      if (ord.status === 'CANCELLED') continue;
       const orderDate = new Date(ord.created_at || Date.now());
       const hour = orderDate.getHours();
       const targetSlot = slots.find(s => hour >= s.startH && hour < s.endH);
@@ -233,6 +237,7 @@ export class AnalyticsService {
     const itemMap: { [name: string]: { category: string; qty: number; rev: number; cost: number } } = {};
 
     for (const ord of orders) {
+      if (ord.status === 'CANCELLED') continue;
       if (ord.items) {
         for (const it of ord.items) {
           const name = it.name;

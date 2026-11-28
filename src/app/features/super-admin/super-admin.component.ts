@@ -163,15 +163,17 @@ export class SuperAdminComponent implements OnInit, OnDestroy {
     // 1. Persist Tenant to TenantService (saved in localStorage & synced to Supabase)
     this.tenantService.addTenant(newTenant);
 
-    // 2. Register Owner Login Account with Credentials in AuthService (saved in localStorage & synced to Supabase)
+    // 2. Register Owner Login Account with Credentials & Manager Override PIN
     const ownerUser: AppUser = {
       id: `usr-owner-${Date.now()}`,
       organization_id: newTenant.id,
-      branch_id: newTenant.branches?.[0]?.id || `branch-${Date.now()}`,
+      branch_id: newTenant.branches?.[0]?.id || 'branch-01',
       full_name: `${newTenant.owner_name} (Owner & Admin)`,
       email: finalEmail,
       phone: newTenant.owner_phone,
       role: 'ORG_ADMIN',
+      manager_pin: generatedPin,
+      pin: generatedPin,
       hourly_rate: 0,
       is_active: true,
       created_at: new Date().toISOString()

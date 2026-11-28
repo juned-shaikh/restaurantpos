@@ -5,6 +5,7 @@ import { OrderService } from '../../core/services/order.service';
 import { ToastService } from '../../core/services/toast.service';
 import { LiveDashboardKPIs, PeakHourSlot, ItemSalesVelocity, CustomerRetentionMetric } from '../../core/models/analytics.model';
 import { Order } from '../../core/models/order.model';
+import { getLocalDateString, getLocalMonthString, toLocalDateString } from '../../core/utils/date.util';
 
 @Component({
   selector: 'app-analytics',
@@ -58,7 +59,7 @@ export class AnalyticsComponent implements OnInit, OnDestroy {
     { label: '🗓️ This Month (MTD)', value: 'month' },
     { label: '📊 Last 3 Months (Quarterly)', value: 'last3m' },
     { label: '📈 Last 6 Months (Half-Yearly)', value: 'last6m' },
-    { label: '🏛️ This Year (FY 2026 YTD)', value: 'year' }
+    { label: `🏛️ This Year (FY ${new Date().getFullYear()} YTD)`, value: 'year' }
   ];
 
   private subs = new Subscription();
@@ -95,14 +96,13 @@ export class AnalyticsComponent implements OnInit, OnDestroy {
 
     switch (timeframe) {
       case 'today':
-        return orderDateStr.startsWith(today.toISOString().split('T')[0]);
+        return toLocalDateString(orderDateStr) === getLocalDateString(today);
       case 'week': {
         const weekAgo = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 7);
         return target >= weekAgo && target <= now;
       }
       case 'month': {
-        const m = today.toISOString().substring(0, 7);
-        return orderDateStr.startsWith(m);
+        return toLocalDateString(orderDateStr).startsWith(getLocalMonthString(today));
       }
       case 'last3m': {
         const threeMAgo = new Date(today.getFullYear(), today.getMonth() - 3, 1);
@@ -114,7 +114,7 @@ export class AnalyticsComponent implements OnInit, OnDestroy {
       }
       case 'year': {
         const y = String(today.getFullYear());
-        return orderDateStr.startsWith(y);
+        return toLocalDateString(orderDateStr).startsWith(y);
       }
       default:
         return true;
@@ -122,7 +122,7 @@ export class AnalyticsComponent implements OnInit, OnDestroy {
   }
 
   get filteredOrders(): Order[] {
-    return this.allOrders.filter(o => this.isOrderInTimeframe(o.created_at, this.selectedTimeframe));
+    return this.allOrders.filter(o => o.status !== 'CANCELLED' && this.isOrderInTimeframe(o.created_at, this.selectedTimeframe));
   }
 
   get displayedRevenue(): number {
@@ -135,26 +135,26 @@ export class AnalyticsComponent implements OnInit, OnDestroy {
     return this.filteredOrders.length;
   }
 
-  get displayedCash(): number {
+  private getDisplayedPaymentTotal(mode: 'CASH' | 'UPI'): number {
     return this.filteredOrders
       .filter(o => o.is_settled || o.status === 'SETTLED')
       .reduce((sum, o) => {
         if (o.payments && o.payments.length > 0) {
-          return sum + o.payments.filter(p => p.payment_mode === 'CASH').reduce((s, p) => s + (Number(p.amount) || 0), 0);
+          return sum + o.payments.filter(p => p.payment_mode === mode).reduce((s, p) => s + (Number(p.amount) || 0), 0);
+        }
+        if (o.payment_mode === mode) {
+          return sum + (Number(o.total_amount) || 0);
         }
         return sum;
       }, 0);
   }
 
+  get displayedCash(): number {
+    return this.getDisplayedPaymentTotal('CASH');
+  }
+
   get displayedUpi(): number {
-    return this.filteredOrders
-      .filter(o => o.is_settled || o.status === 'SETTLED')
-      .reduce((sum, o) => {
-        if (o.payments && o.payments.length > 0) {
-          return sum + o.payments.filter(p => p.payment_mode === 'UPI').reduce((s, p) => s + (Number(p.amount) || 0), 0);
-        }
-        return sum;
-      }, 0);
+    return this.getDisplayedPaymentTotal('UPI');
   }
 
   get timeframeTitle(): string {

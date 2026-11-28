@@ -17,6 +17,9 @@
       <button class="btn btn-sm" [class.btn-primary]="activeTab === 'grn'" [class.btn-secondary]="activeTab !== 'grn'" (click)="activeTab = 'grn'">
         Goods Receipt Notes ({{ grnList.length }})
       </button>
+      <button class="btn btn-sm btn-secondary" (click)="showSupplierModal = true">
+        + Add Supplier
+      </button>
       <button class="btn btn-sm btn-primary" (click)="showPoModal = true">
         + Create PO
       </button>
@@ -36,6 +39,7 @@
             <th>Total Amount</th>
             <th>Created By</th>
             <th>Status</th>
+            <th>Action</th>
           </tr>
         </thead>
         <tbody>
@@ -46,7 +50,17 @@
             <td>{{ po.expected_delivery }}</td>
             <td><b>₹{{ po.total_amount | number:'1.2-2' }}</b></td>
             <td>{{ po.created_by_name }}</td>
-            <td><span class="badge badge-bill-requested">{{ po.status }}</span></td>
+            <td>
+              <span class="badge" [class.badge-available]="po.status === 'COMPLETED'" [class.badge-bill-requested]="po.status !== 'COMPLETED'">
+                {{ po.status }}
+              </span>
+            </td>
+            <td>
+              <button *ngIf="po.status === 'SENT'" class="btn btn-xs btn-primary" (click)="receivePo(po)">
+                Receive (GRN)
+              </button>
+              <span *ngIf="po.status === 'COMPLETED'" style="font-size: 11px; color: var(--success); font-weight: 600;">Stocked ✓</span>
+            </td>
           </tr>
         </tbody>
       </table>
@@ -134,9 +148,24 @@
         ></app-custom-select>
       </div>
 
-      <div class="form-group">
-        <label class="form-label">Estimated PO Amount (₹)</label>
-        <input type="number" class="form-control" placeholder="15000" [(ngModel)]="poAmount">
+      <div class="form-group" *ngIf="ingredientOptions.length > 0">
+        <label class="form-label">Inventory Ingredient / Item</label>
+        <app-custom-select
+          [options]="ingredientOptions"
+          [(ngModel)]="selectedIngredientId"
+          placeholder="Select raw material..."
+        ></app-custom-select>
+      </div>
+
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+        <div class="form-group">
+          <label class="form-label">Order Quantity</label>
+          <input type="number" class="form-control" placeholder="10" [(ngModel)]="poQty">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Total PO Amount (₹)</label>
+          <input type="number" class="form-control" placeholder="15000" [(ngModel)]="poAmount">
+        </div>
       </div>
 
       <div class="form-group">
@@ -148,6 +177,59 @@
     <div class="modal-footer">
       <button class="btn btn-secondary" (click)="showPoModal = false">Cancel</button>
       <button class="btn btn-primary" (click)="createPo()">Generate & Send PO</button>
+    </div>
+  </div>
+</div>
+
+<!-- Add Supplier Modal -->
+<div class="modal-overlay" *ngIf="showSupplierModal" (click)="showSupplierModal = false">
+  <div class="modal-dialog" style="max-width: 480px;" (click)="$event.stopPropagation()">
+    <div class="modal-header">
+      <div>
+        <h3>Add New Vendor / Supplier</h3>
+        <p style="color: var(--text-muted); font-size: 12px; margin: 3px 0 0 0;">
+          Register a supplier to issue Purchase Orders & track GRNs.
+        </p>
+      </div>
+      <button type="button" class="modal-close-btn" (click)="showSupplierModal = false" title="Close">
+        <i class="ri-close-line"></i>
+      </button>
+    </div>
+
+    <div class="modal-body">
+      <div class="form-group">
+        <label class="form-label">Supplier / Company Name *</label>
+        <input type="text" class="form-control" placeholder="e.g. Fresh Harvest Dairy" [(ngModel)]="supName">
+      </div>
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+        <div class="form-group">
+          <label class="form-label">Contact Person</label>
+          <input type="text" class="form-control" placeholder="Ramesh Kumar" [(ngModel)]="supContact">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Phone Number *</label>
+          <input type="tel" class="form-control" placeholder="9876543210" [(ngModel)]="supPhone">
+        </div>
+      </div>
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+        <div class="form-group">
+          <label class="form-label">GSTIN (Optional)</label>
+          <input type="text" class="form-control" placeholder="27AAAAA0000A1Z5" [(ngModel)]="supGstin">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Credit Terms (Days)</label>
+          <input type="number" class="form-control" placeholder="15" [(ngModel)]="supCreditDays">
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Address / City</label>
+        <input type="text" class="form-control" placeholder="APMC Market, Navi Mumbai" [(ngModel)]="supAddress">
+      </div>
+    </div>
+
+    <div class="modal-footer">
+      <button class="btn btn-secondary" (click)="showSupplierModal = false">Cancel</button>
+      <button class="btn btn-primary" (click)="saveSupplier()">Save Supplier</button>
     </div>
   </div>
 </div>

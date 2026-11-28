@@ -5,6 +5,7 @@ import { Order } from '../models/order.model';
 import { SupabaseService } from './supabase.service';
 import { TenantService } from './tenant.service';
 import { StaffService } from './staff.service';
+import { getLocalDateString, getLocalMonthString } from '../utils/date.util';
 import { AuthService } from './auth.service';
 import { OfflineSyncService } from './offline-sync.service';
 import { StorageService } from './storage.service';
@@ -319,7 +320,7 @@ export class FinanceService {
    */
   public recalculateBudgets(): void {
     const expenses = this.expensesSubject.value;
-    const currentMonth = new Date().toISOString().substring(0, 7); // e.g. "2026-11"
+    const currentMonth = getLocalMonthString();
 
     const updatedBudgets: MonthlyBudget[] = this.initialBudgets.map((b, idx) => {
       const spentForCategory = expenses
@@ -375,7 +376,7 @@ export class FinanceService {
       organization_id: orgId,
       branch_id: branchId,
       closed_by_name: resolverName,
-      closing_date: new Date().toISOString().split('T')[0],
+      closing_date: getLocalDateString(),
       opening_drawer_cash: opening,
       cash_sales_collected: sales,
       petty_cash_expenses: petty,

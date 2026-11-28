@@ -490,25 +490,11 @@ export class AuthService {
    */
   async registerUser(user: AppUser, passwordPlain: string): Promise<void> {
     const client = this.supabaseService.client;
-    if (client && client.auth && user.email) {
-      try {
-        await client.auth.signUp({
-          email: user.email,
-          password: passwordPlain,
-          options: {
-            data: {
-              organization_id: user.organization_id,
-              branch_id: user.branch_id,
-              role: user.role,
-              full_name: user.full_name
-            }
-          }
-        });
-      } catch (e) {
-        console.warn('⚠️ [AuthService] Supabase signUp notice:', e);
-      }
+    const pwdHash = await this.sha256Hex(passwordPlain);
 
-      // Upsert profile into public.app_users without plaintext password column
+    if (client) {
+      // Upsert profile into public.app_users with hashed password & Manager PIN
+      // (Avoids client.auth.signUp overwriting the logged-in Super Admin session)
       try {
         await this.supabaseService.from('app_users').upsert({
           id: user.id,
@@ -518,6 +504,9 @@ export class AuthService {
           email: user.email,
           phone: user.phone,
           role: user.role,
+          password: pwdHash || passwordPlain,
+          pin: user.pin || null,
+          manager_pin: user.manager_pin || null,
           is_active: true,
           created_at: user.created_at
         });
@@ -530,6 +519,14 @@ export class AuthService {
       list = list.filter(item => item.user.email?.toLowerCase() !== user.email?.toLowerCase());
       list.push({ user });
       localStorage.setItem(this.REGISTERED_USERS_KEY, JSON.stringify(list));
+
+      // Also seed org staff cache so Manager Override PIN works immediately offline
+      const staffKey = `orderrestro_staff_members_${user.organization_id}`;
+      const existingStaffRaw = localStorage.getItem(staffKey);
+      const staffList: AppUser[] = existingStaffRaw ? JSON.parse(existingStaffRaw) : [];
+      const filtered = staffList.filter(s => s.id !== user.id && s.email?.toLowerCase() !== user.email?.toLowerCase());
+      filtered.push(user);
+      localStorage.setItem(staffKey, JSON.stringify(filtered));
     } catch (e) {}
   }
 

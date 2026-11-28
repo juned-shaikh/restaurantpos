@@ -9,6 +9,7 @@ import { AuthService } from '../../core/services/auth.service';
 import { CashClosing, Expense, MonthlyBudget, ProfitAndLossSummary, TaxReportSummary } from '../../core/models/finance.model';
 import { Order } from '../../core/models/order.model';
 import { InventoryItem } from '../../core/models/inventory.model';
+import { getLocalDateString } from '../../core/utils/date.util';
 
 @Component({
   selector: 'app-accounting',
@@ -86,7 +87,7 @@ export class AccountingComponent implements OnInit, OnDestroy {
     { label: '🗓️ This Month (MTD)', value: 'MONTHLY' },
     { label: '📊 Last 3 Months (Quarterly)', value: 'LAST_3_MONTHS' },
     { label: '📈 Last 6 Months (Half-Yearly)', value: 'LAST_6_MONTHS' },
-    { label: '🏛️ This Year (FY 2026 YTD)', value: 'YEARLY' }
+    { label: `🏛️ This Year (FY ${new Date().getFullYear()} YTD)`, value: 'YEARLY' }
   ];
 
   private subs: Subscription = new Subscription();
@@ -153,7 +154,7 @@ export class AccountingComponent implements OnInit, OnDestroy {
         // Asynchronously fetch complete settled orders for the current tenant from cloud (surpassing 100 limit)
         const orgId = this.tenantService.currentOrg?.id || 'org-default';
         const fullOrders = await this.orderService.loadSettledOrdersForDateRange(orgId);
-        if (fullOrders && fullOrders.length > this.settledOrders.length) {
+        if (fullOrders && fullOrders.length > 0) {
           this.settledOrders = fullOrders;
           if (!this.hasUserEditedSales) {
             this.cashSales = this.todayPosCashSales;
@@ -218,9 +219,9 @@ export class AccountingComponent implements OnInit, OnDestroy {
       case 'YESTERDAY': return 'Yesterday';
       case 'WEEKLY': return 'Weekly (Last 7 Days)';
       case 'MONTHLY': return 'This Month (Current MTD)';
-      case 'LAST_3_MONTHS': return 'Last 3 Months (Sep - Nov)';
-      case 'LAST_6_MONTHS': return 'Last 6 Months (Jun - Nov)';
-      case 'YEARLY': return 'Yearly (FY 2026 YTD)';
+      case 'LAST_3_MONTHS': return 'Last 3 Months (Quarterly)';
+      case 'LAST_6_MONTHS': return 'Last 6 Months (Half-Yearly)';
+      case 'YEARLY': return `Yearly (FY ${new Date().getFullYear()} YTD)`;
     }
   }
 
@@ -336,11 +337,7 @@ export class AccountingComponent implements OnInit, OnDestroy {
   // --- Date & Period Calculation Logic for Expenses ---
 
   get todayDateStr(): string {
-    const d = new Date();
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${y}-${m}-${day}`;
+    return getLocalDateString();
   }
 
   isExpenseInPeriod(expDateStr: string, period: string): boolean {
@@ -719,14 +716,15 @@ export class AccountingComponent implements OnInit, OnDestroy {
       return;
     }
 
+    const activeUser = this.authService.currentUser;
     this.financeService.addExpense({
       category_name: this.expCategory,
       amount: amt,
       payment_mode: this.expPaymentMode,
       paid_to: this.expVendor.trim(),
       description: this.expDescription.trim() || 'Daily operational expense',
-      expense_date: new Date().toISOString().split('T')[0],
-      recorded_by_name: 'Current Cashier / Manager'
+      expense_date: getLocalDateString(),
+      recorded_by_name: activeUser?.full_name || activeUser?.email || 'Cashier'
     });
 
     if (this.expPaymentMode === 'CASH' && !this.hasUserEditedExpenses) {
