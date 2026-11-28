@@ -142,11 +142,14 @@ export class KdsService {
         .in('status', ['IN_KITCHEN', 'PREPARING', 'READY'])
         .order('created_at', { ascending: false });
 
-      if (!ordersErr && ordersData && ordersData.length > 0) {
+      if (!ordersErr && ordersData) {
+        if ((this.tenantService.currentOrg?.id || this.currentOrgId) !== orgId) return;
         console.log(`☁️ [KdsService] Loaded ${ordersData.length} live kitchen orders from Supabase orders table.`);
         const orderTickets = ordersData.map((o: any) => this.mapOrderToKotTicket(o));
         const orderIds = new Set(orderTickets.map((t: any) => t.order_id || t.id));
-        const remainingLocal = this.ticketsSubject.value.filter((t: any) => !orderIds.has(t.order_id) && !orderIds.has(t.id));
+        const remainingLocal = this.ticketsSubject.value.filter(
+          (t: any) => (!t.organization_id || t.organization_id === orgId) && !orderIds.has(t.order_id) && !orderIds.has(t.id)
+        );
         this.ticketsSubject.next([...orderTickets, ...remainingLocal]);
         this.persistTicketsLocally();
       }

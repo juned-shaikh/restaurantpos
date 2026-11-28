@@ -94,16 +94,14 @@ export class OrderService {
     const key = `${this.STORAGE_KEY_ORDERS}_${orgId}`;
     try {
       const savedOrders = await this.storageService.getItem<Order[]>(key);
-      if (savedOrders && Array.isArray(savedOrders) && savedOrders.length > 0) {
-        this.activeOrdersSubject.next(savedOrders);
+      if (savedOrders && Array.isArray(savedOrders)) {
+        const scoped = savedOrders.filter(o => !o.organization_id || o.organization_id === orgId);
+        this.activeOrdersSubject.next(scoped);
         return;
       }
     } catch (e) {}
 
-    // Synchronous fallback from memory or empty
-    if (this.activeOrdersSubject.value.length === 0) {
-      this.activeOrdersSubject.next([]);
-    }
+    this.activeOrdersSubject.next([]);
   }
 
   private persistOrdersLocally(): void {
@@ -112,8 +110,9 @@ export class OrderService {
     try {
       // With IndexedDB, we can safely store high volume without hitting 5MB browser quota limits!
       // Retain active orders + up to 500 recent settled orders for instant offline search & receipt re-printing
-      const active = this.activeOrders.filter(o => !o.is_settled && o.status !== 'SETTLED' && o.status !== 'CANCELLED');
-      const settled = this.activeOrders.filter(o => o.is_settled || o.status === 'SETTLED' || o.status === 'CANCELLED');
+      const orgOrders = this.activeOrders.filter(o => !o.organization_id || o.organization_id === orgId);
+      const active = orgOrders.filter(o => !o.is_settled && o.status !== 'SETTLED' && o.status !== 'CANCELLED');
+      const settled = orgOrders.filter(o => o.is_settled || o.status === 'SETTLED' || o.status === 'CANCELLED');
       settled.sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
       const recentSettled = settled.slice(0, 500);
       const toStore = [...active, ...recentSettled];
@@ -124,9 +123,21 @@ export class OrderService {
   }
 
   public async loadOrdersForOrg(orgId: string): Promise<void> {
+    // 1. Immediately swap to this org's isolated local cache (prevents previous tenant's orders from leaking)
+    const key = `${this.STORAGE_KEY_ORDERS}_${orgId}`;
+    try {
+      const cached = await this.storageService.getItem<Order[]>(key);
+      if (cached && Array.isArray(cached)) {
+        this.activeOrdersSubject.next(cached.filter(o => !o.organization_id || o.organization_id === orgId));
+      } else {
+        this.activeOrdersSubject.next([]);
+      }
+    } catch {
+      this.activeOrdersSubject.next([]);
+    }
+
     const client = this.supabaseService.client;
     if (!client) {
-      this.initInitialOrders();
       return;
     }
 
@@ -144,6 +155,10 @@ export class OrderService {
           ...o,
           payment_mode: o.payment_mode || (o.payments && o.payments.length > 0 ? o.payments[0].payment_mode : undefined)
         }));
+        // Guard against stale async responses after rapid tenant switch
+        if ((this.tenantService.currentOrg?.id || 'org-default') !== orgId) {
+          return;
+        }
         this.activeOrdersSubject.next(normalized);
         this.persistOrdersLocally();
 
@@ -500,7 +515,15 @@ export class OrderService {
   }
 
   getOrderByTableId(tableId: string): Order | undefined {
-    return this.activeOrders.find(o => o.table_id === tableId && !o.is_settled);
+    const orgId = this.tenantService.currentOrg?.id || 'org-default';
+    return this.activeOrders.find(
+      o =>
+        o.table_id === tableId &&
+        (!o.organization_id || o.organization_id === orgId) &&
+        !o.is_settled &&
+        o.status !== 'SETTLED' &&
+        o.status !== 'CANCELLED'
+    );
   }
 
   /**

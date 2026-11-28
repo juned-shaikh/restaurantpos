@@ -53,9 +53,20 @@ export class OrdersComponent implements OnInit, OnDestroy {
     { label: 'Delivery', value: 'DELIVERY', icon: 'ri-e-bike-2-line' }
   ];
 
+  private getActiveTableOrder(tbl: Table | undefined): Order | undefined {
+    if (!tbl) return undefined;
+    const rawOrder = this.orderService.getOrderByTableId(tbl.id);
+    if (!rawOrder) return undefined;
+    const isTableActive =
+      tbl.status === 'OCCUPIED' ||
+      tbl.status === 'BILL_REQUESTED' ||
+      (!!tbl.current_order_id && tbl.current_order_id === rawOrder.id);
+    return isTableActive ? rawOrder : undefined;
+  }
+
   get tableOptions(): SelectOption[] {
     return this.tables.map(tbl => {
-      const runningOrder = this.orderService.getOrderByTableId(tbl.id);
+      const runningOrder = this.getActiveTableOrder(tbl);
       const billText = runningOrder ? ` • Running Bill: ₹${runningOrder.total_amount}` : '';
 
       let statusBadge = 'Available';
@@ -156,8 +167,17 @@ export class OrdersComponent implements OnInit, OnDestroy {
     this.subs.add(
       this.tableService.tables$.subscribe(t => {
         this.tables = t;
-        // Never auto-select or auto-load an occupied table's running bill behind the cashier's back.
-        // A table is only loaded when explicitly navigated from /tables (?tableId=...) or selected via dropdown.
+        if (this.selectedTableId && !t.some(tbl => tbl.id === this.selectedTableId)) {
+          this.selectedTableId = '';
+          this.resetCartState();
+        }
+      })
+    );
+
+    this.subs.add(
+      this.tenantService.currentOrg$.subscribe(() => {
+        this.selectedTableId = '';
+        this.resetCartState();
       })
     );
 
@@ -203,7 +223,9 @@ export class OrdersComponent implements OnInit, OnDestroy {
 
   onTableSelect(): void {
     if (!this.selectedTableId || this.orderType !== 'DINE_IN') return;
-    const existingOrder = this.orderService.getOrderByTableId(this.selectedTableId);
+    const selectedTable = this.tables.find(t => t.id === this.selectedTableId);
+    const existingOrder = this.getActiveTableOrder(selectedTable);
+
     if (existingOrder && existingOrder.items?.length > 0) {
       // Mark all existing items on the running bill as already sent to kitchen
       this.cartItems = existingOrder.items.map(it => ({ ...it, is_sent_to_kitchen: true }));
