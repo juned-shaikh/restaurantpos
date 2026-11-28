@@ -324,10 +324,6 @@ export class TenantService {
     if (this.supabaseService.client) {
       try {
         this.supabaseService.from('branches').upsert(active).then().catch();
-        this.supabaseService.from('organizations').update({
-          feature_flags: active.feature_flags,
-          updated_at: new Date().toISOString()
-        }).eq('id', orgId).then().catch();
       } catch (e) {}
     }
   }
@@ -434,7 +430,6 @@ export class TenantService {
       try {
         this.supabaseService.from('branches').upsert(merged).then().catch();
         this.supabaseService.from('organizations').update({
-          name: merged.name,
           updated_at: new Date().toISOString()
         }).eq('id', orgId).then().catch();
       } catch (e) {}

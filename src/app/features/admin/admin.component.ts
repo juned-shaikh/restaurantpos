@@ -1,4 +1,5 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, OnDestroy } from '@angular/core';
+import { Subscription } from 'rxjs';
 import { TenantService } from '../../core/services/tenant.service';
 import { SecurityService } from '../../core/services/security.service';
 import { ToastService } from '../../core/services/toast.service';
@@ -10,9 +11,10 @@ import { SelectOption } from '../../shared/components/custom-select/custom-selec
   templateUrl: './admin.component.html',
   styleUrls: ['./admin.component.scss']
 })
-export class AdminComponent implements OnInit {
+export class AdminComponent implements OnInit, OnDestroy {
   org!: Organization;
   branch!: Branch;
+  private subs = new Subscription();
 
   taxRegimeOptions: SelectOption[] = [
     { label: 'India GST (CGST 2.5% + SGST 2.5% = 5%)', value: 'INDIA_GST', icon: 'ri-flag-line', subtext: 'Standard restaurant GST regime' },
@@ -49,8 +51,8 @@ export class AdminComponent implements OnInit {
 
   ngOnInit(): void {
     this.managerPin = this.securityService.currentManagerPin;
-    this.tenantService.currentOrg$.subscribe(o => this.org = o);
-    this.tenantService.activeBranch$.subscribe(b => {
+    this.subs.add(this.tenantService.currentOrg$.subscribe(o => this.org = o));
+    this.subs.add(this.tenantService.activeBranch$.subscribe(b => {
       this.branch = b;
       this.branchName = b.name;
       this.gstin = b.gstin || '';
@@ -63,7 +65,11 @@ export class AdminComponent implements OnInit {
       if (b.feature_flags) {
         this.featureFlags = { ...b.feature_flags };
       }
-    });
+    }));
+  }
+
+  ngOnDestroy(): void {
+    this.subs.unsubscribe();
   }
 
   onRegimeChange(): void {

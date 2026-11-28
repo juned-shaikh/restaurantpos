@@ -34,7 +34,7 @@
         </div>
 
         <div class="c-points">
-          <span class="pts-badge"><i class="ri-shopping-bag-3-line" style="color: #16A34A; margin-right: 4px;"></i> {{ c.visit_count || 1 }} visits · ₹{{ (c.total_spent || 0) | number:'1.0-0' }}</span>
+          <span class="pts-badge"><i class="ri-shopping-bag-3-line" style="color: #16A34A; margin-right: 4px;"></i> {{ c.visit_count || 0 }} visits · ₹{{ (c.total_spent || 0) | number:'1.0-0' }}</span>
         </div>
       </div>
     </div>

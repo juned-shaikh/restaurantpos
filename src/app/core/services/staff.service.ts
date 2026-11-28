@@ -296,6 +296,7 @@ export class StaffService {
         const { data: dupUsers } = await this.supabaseService
           .from('app_users')
           .select('id, full_name, phone, role')
+          .eq('organization_id', this.currentOrgId)
           .eq('phone', cleanPhone)
           .limit(1);
 
@@ -611,8 +612,8 @@ export class StaffService {
         id: `aud-${Date.now()}`,
         organization_id: this.currentOrgId,
         action_type: 'STAFF_CLOCK_IN',
-        action_details: `Staff ${user?.full_name} (${user?.role}) clocked in at ${new Date().toLocaleTimeString()}`,
-        performed_by_name: user?.full_name || 'Staff',
+        details: { message: `Staff ${user?.full_name} (${user?.role}) clocked in at ${new Date().toLocaleTimeString()}` },
+        authorized_user_name: user?.full_name || 'Staff',
         created_at: new Date().toISOString()
       }).then().catch();
     }
@@ -646,8 +647,8 @@ export class StaffService {
         id: `aud-${Date.now()}`,
         organization_id: this.currentOrgId,
         action_type: 'STAFF_CLOCK_OUT',
-        action_details: `Staff ${rec.user_name} clocked out. Shift Total: ${rec.total_hours} hrs`,
-        performed_by_name: rec.user_name,
+        details: { message: `Staff ${rec.user_name} clocked out. Shift Total: ${rec.total_hours} hrs` },
+        authorized_user_name: rec.user_name,
         created_at: new Date().toISOString()
       }).then().catch();
     }

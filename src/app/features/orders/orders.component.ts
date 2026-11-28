@@ -106,6 +106,7 @@ export class OrdersComponent implements OnInit, OnDestroy {
 
   // Payment Modal & Split Tender
   showPaymentModal: boolean = false;
+  isSubmittingOrder: boolean = false;
   activeOrderToSettle: Order | null = null;
   cashReceived: number = 0;
   paymentMode: 'CASH' | 'UPI' | 'CARD' | 'SPLIT' = 'UPI';
@@ -578,6 +579,7 @@ export class OrdersComponent implements OnInit, OnDestroy {
   }
 
   async sendToKitchen(): Promise<void> {
+    if (this.isSubmittingOrder) return;
     if (this.cartItems.length === 0) {
       this.toast.warning('Cart is empty! Select dishes to send to kitchen.');
       return;
@@ -597,18 +599,23 @@ export class OrdersComponent implements OnInit, OnDestroy {
     // Pass ONLY unsent new items if table has an existing order running; otherwise all cart items
     const itemsToSend = this.activeOrderToSettle ? unsentItems : this.cartItems;
 
-    const updatedOrNewOrder = await this.orderService.createOrder(
-      this.orderType === 'DINE_IN' ? this.selectedTableId : undefined,
-      this.orderType === 'DINE_IN' ? table?.table_number : 'Takeaway',
-      this.orderType,
-      itemsToSend,
-      this.customerName,
-      this.customerPhone,
-      this.discountPct
-    );
+    this.isSubmittingOrder = true;
+    try {
+      await this.orderService.createOrder(
+        this.orderType === 'DINE_IN' ? (this.selectedTableId || undefined) : undefined,
+        this.orderType === 'DINE_IN' ? table?.table_number : 'Takeaway',
+        this.orderType,
+        itemsToSend,
+        this.customerName,
+        this.customerPhone,
+        this.discountPct
+      );
 
-    this.toast.success(`KOT dispatched to Kitchen for ${itemsToSend.length} new dish(es) on Table ${table?.table_number || ''}!`, 'KOT Sent');
-    this.onTableSelect();
+      this.toast.success(`KOT dispatched to Kitchen for ${itemsToSend.length} new dish(es) on Table ${table?.table_number || ''}!`, 'KOT Sent');
+      this.onTableSelect();
+    } finally {
+      this.isSubmittingOrder = false;
+    }
   }
 
   sendOrderToKitchen(): void {
@@ -616,8 +623,9 @@ export class OrdersComponent implements OnInit, OnDestroy {
   }
 
   async openPayment(order?: Order): Promise<void> {
+    if (this.isSubmittingOrder) return;
     // 1. Prioritize explicitly passed order, or currently active running table order
-    let existing = order || this.activeOrderToSettle || this.orderService.getOrderByTableId(this.selectedTableId);
+    let existing = order || this.activeOrderToSettle || (this.selectedTableId ? this.orderService.getOrderByTableId(this.selectedTableId) : undefined);
 
     if (existing) {
       // Check if cashier added new dishes to cart without explicitly clicking "Send to Kitchen" first

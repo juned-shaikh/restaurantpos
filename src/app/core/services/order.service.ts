@@ -10,6 +10,7 @@ import { SupabaseService } from './supabase.service';
 import { TenantService } from './tenant.service';
 import { InventoryService } from './inventory.service';
 import { StorageService } from './storage.service';
+import { getLocalDateString, toLocalDateString } from '../utils/date.util';
 
 @Injectable({
   providedIn: 'root'
@@ -159,11 +160,13 @@ export class OrderService {
         if ((this.tenantService.currentOrg?.id || 'org-default') !== orgId) {
           return;
         }
-        this.activeOrdersSubject.next(normalized);
+        const cloudIds = new Set(normalized.map(o => o.id));
+        const unsyncedLocal = this.activeOrders.filter(o => !cloudIds.has(o.id) && o.special_notes?.includes('[SAVED OFFLINE]'));
+        this.activeOrdersSubject.next([...unsyncedLocal, ...normalized]);
         this.persistOrdersLocally();
 
         // Sync local sequence counter with highest order number found today in Supabase Cloud
-        const today = new Date().toISOString().slice(0, 10);
+        const today = getLocalDateString();
         const seqKey = `orderrestro_seq_${orgId}_${today}`;
         const maxTodayNum = normalized.reduce((max, o) => {
           if (o.created_at && o.created_at.startsWith(today)) {
@@ -192,8 +195,8 @@ export class OrderService {
     const client = this.supabaseService.client;
     if (!client) {
       return this.activeOrders.filter(o => {
-        if (!o.is_settled && o.status !== 'SETTLED') return false;
-        const d = (o.settled_at || o.created_at || '').slice(0, 10);
+        if ((!o.is_settled && o.status !== 'SETTLED') || o.status === 'CANCELLED') return false;
+        const d = toLocalDateString(o.settled_at || o.created_at);
         if (startDate && d < startDate) return false;
         if (endDate && d > endDate) return false;
         return true;
@@ -205,6 +208,7 @@ export class OrderService {
         .from('orders')
         .select('*')
         .eq('organization_id', orgId)
+        .neq('status', 'CANCELLED')
         .or('is_settled.eq.true,status.eq.SETTLED')
         .order('created_at', { ascending: false });
 
@@ -364,7 +368,6 @@ export class OrderService {
           sgst_amount: order.sgst_amount,
           round_off: order.round_off,
           total_amount: order.total_amount,
-          kot_count: order.kot_count || 1,
           status: order.status
         }).eq('id', order.id);
 
@@ -393,7 +396,6 @@ export class OrderService {
           is_settled: true,
           status: 'SETTLED',
           settled_at: new Date().toISOString(),
-          payment_mode: order.payment_mode,
           payments: order.payments || paymentsList
         }).eq('id', orderId);
 
@@ -538,7 +540,7 @@ export class OrderService {
         });
         if (!error && data) {
           const atomicNum = String(data);
-          const today = new Date().toISOString().slice(0, 10);
+          const today = getLocalDateString();
           const seqKey = `orderrestro_seq_${orgId}_${today}`;
           try {
             localStorage.setItem(seqKey, atomicNum);
@@ -554,7 +556,7 @@ export class OrderService {
   }
 
   private generateNextOrderNumber(orgId: string): string {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = getLocalDateString();
     const seqKey = `orderrestro_seq_${orgId}_${today}`;
     let lastSeq = 0;
     try {
@@ -610,7 +612,7 @@ export class OrderService {
     if (tableId && (orderType === 'DINE_IN' || orderType === 'QR_ORDER')) {
       const existingOrder = this.getOrderByTableId(tableId);
       if (existingOrder) {
-        return this.appendItemsToRunningOrder(existingOrder.id, items, discountPct);
+        return this.appendItemsToRunningOrder(existingOrder.id, items, discountPct || existingOrder.discount_pct || 0);
       }
     }
 
@@ -877,12 +879,15 @@ export class OrderService {
 
     if (this.broadcastChannel) {
       try {
+        const currentOrg = this.tenantService?.currentOrg?.id || 'org-default';
         this.broadcastChannel.postMessage({
           type: 'ORDER_SETTLED',
+          orgId: currentOrg,
           payload: settleInfo
         });
         this.broadcastChannel.postMessage({
           type: 'LIVE_CART_UPDATE',
+          orgId: currentOrg,
           payload: null
         });
       } catch (e) {}

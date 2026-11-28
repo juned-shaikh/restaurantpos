@@ -103,7 +103,7 @@ export class InventoryComponent implements OnInit {
     if (!this.searchQuery) return this.ingredients;
     const q = this.searchQuery.toLowerCase().trim();
     return this.ingredients.filter(i =>
-      i.name.toLowerCase().includes(q) || i.sku.toLowerCase().includes(q)
+      i.name.toLowerCase().includes(q) || (i.sku && i.sku.toLowerCase().includes(q))
     );
   }
 

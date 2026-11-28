@@ -19,6 +19,7 @@ export class AuthService {
 
   private currentUserSubject = new BehaviorSubject<AppUser | null>(null);
   private isAuthenticatedSubject = new BehaviorSubject<boolean>(false);
+  private sessionRestoredPromise: Promise<void>;
 
   currentUser$: Observable<AppUser | null> = this.currentUserSubject.asObservable();
   isAuthenticated$: Observable<boolean> = this.isAuthenticatedSubject.asObservable();
@@ -27,8 +28,12 @@ export class AuthService {
     private supabaseService: SupabaseService,
     private tenantService: TenantService
   ) {
-    this.restoreSession();
+    this.sessionRestoredPromise = this.restoreSession();
     this.listenToAuthChanges();
+  }
+
+  waitForSessionRestore(): Promise<void> {
+    return this.sessionRestoredPromise;
   }
 
   get currentUser(): AppUser | null {
@@ -132,6 +137,10 @@ export class AuthService {
         }
       }
 
+      if (dbUser && dbUser.is_active === false) {
+        return false;
+      }
+
       const role = (dbUser?.role as UserRole) || (authUser.user_metadata?.['role'] as UserRole) || 'CASHIER';
       const user: AppUser = {
         id: dbUser?.id || authUser.id,
@@ -142,7 +151,7 @@ export class AuthService {
         phone: dbUser?.phone || authUser.phone || '',
         role: role,
         hourly_rate: Number(dbUser?.hourly_rate) || 0,
-        is_active: true,
+        is_active: dbUser?.is_active !== false,
         last_login_at: new Date().toISOString(),
         created_at: dbUser?.created_at || new Date().toISOString()
       };
@@ -197,7 +206,11 @@ export class AuthService {
             }
           } catch {}
 
-          const role = (dbUser?.role as UserRole) || (authData.user.user_metadata?.['role'] as UserRole) || 'SUPER_ADMIN';
+          if (dbUser && dbUser.is_active === false) {
+            return { success: false, message: 'Account is deactivated. Please contact your manager.' };
+          }
+
+          const role = (dbUser?.role as UserRole) || (authData.user.user_metadata?.['role'] as UserRole) || 'CASHIER';
           const user: AppUser = {
             id: dbUser?.id || authData.user.id,
             organization_id: dbUser?.organization_id || authData.user.user_metadata?.['organization_id'] || 'org-default',
@@ -207,7 +220,7 @@ export class AuthService {
             phone: dbUser?.phone || authData.user.phone || '',
             role: role,
             hourly_rate: Number(dbUser?.hourly_rate) || 0,
-            is_active: true,
+            is_active: dbUser?.is_active !== false,
             last_login_at: new Date().toISOString(),
             created_at: dbUser?.created_at || new Date().toISOString()
           };
@@ -216,7 +229,7 @@ export class AuthService {
 
           // Update last login timestamp in Supabase
           try {
-            this.supabaseService.from('app_users').update({ last_login_at: new Date().toISOString() }).eq('id', user.id);
+            await this.supabaseService.from('app_users').update({ last_login_at: new Date().toISOString() }).eq('id', user.id);
           } catch {}
 
           return { success: true, role: user.role, route: this.getDefaultRoute(user.role) };
@@ -230,8 +243,8 @@ export class AuthService {
     if (client) {
       try {
         const activeOrgId = this.tenantService?.currentOrg?.id || '';
-        // Try verifying 4-digit PIN against server RPC
-        if (pwd.length === 4) {
+        // Try verifying 4-digit PIN against server RPC (requires valid phone or email identifier)
+        if (/^\d{4}$/.test(pwd) && (cleanPhone.length >= 8 || identifier.includes('@'))) {
           const { data: rpcUser, error: rpcError } = await this.supabaseService.rpc('authenticate_staff_pin', {
             p_pin: pwd,
             p_org_id: activeOrgId
@@ -244,7 +257,7 @@ export class AuthService {
             const phoneMatches = cleanPhone.length >= 8 && matchedPhone.includes(cleanPhone);
             const emailMatches = matched.email && matched.email.toLowerCase() === identifier;
 
-            if (phoneMatches || emailMatches || !cleanPhone) {
+            if (phoneMatches || emailMatches) {
               const staffUser: AppUser = {
                 id: matched.id,
                 organization_id: matched.organization_id || activeOrgId || 'org-default',
@@ -319,7 +332,7 @@ export class AuthService {
 
             this.setSessionUser(dbStaffUser);
             try {
-              this.supabaseService.from('app_users')
+              await this.supabaseService.from('app_users')
                 .update({ last_login_at: new Date().toISOString() })
                 .eq('id', dbStaffUser.id);
             } catch {}
@@ -368,27 +381,14 @@ export class AuthService {
     if (!pin || pin.length !== 4) return false;
 
     try {
-      const activeOrgId = this.tenantService?.currentOrg?.id;
-      const staffKeysToCheck: string[] = [];
-      if (activeOrgId) {
-        staffKeysToCheck.push(`orderrestro_staff_members_${activeOrgId}`);
-      }
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        if (key && key.startsWith('orderrestro_staff_members_') && !staffKeysToCheck.includes(key)) {
-          staffKeysToCheck.push(key);
-        }
-      }
-
-      for (const key of staffKeysToCheck) {
-        const raw = localStorage.getItem(key);
-        if (raw) {
-          const staffList: AppUser[] = JSON.parse(raw);
-          const matched = staffList.find(s => ((s.pin && s.pin === pin) || (s.manager_pin && s.manager_pin === pin)) && s.is_active);
-          if (matched) {
-            this.setSessionUser({ ...matched, last_login_at: new Date().toISOString() });
-            return true;
-          }
+      const activeOrgId = this.tenantService?.currentOrg?.id || 'org-default';
+      const raw = localStorage.getItem(`orderrestro_staff_members_${activeOrgId}`);
+      if (raw) {
+        const staffList: AppUser[] = JSON.parse(raw);
+        const matched = staffList.find(s => ((s.pin && s.pin === pin) || (s.manager_pin && s.manager_pin === pin)) && s.is_active);
+        if (matched) {
+          this.setSessionUser({ ...matched, last_login_at: new Date().toISOString() });
+          return true;
         }
       }
     } catch {}
@@ -505,8 +505,7 @@ export class AuthService {
           phone: user.phone,
           role: user.role,
           password: pwdHash || passwordPlain,
-          pin: user.pin || null,
-          manager_pin: user.manager_pin || null,
+          manager_pin: user.manager_pin || user.pin || null,
           is_active: true,
           created_at: user.created_at
         });
@@ -565,6 +564,8 @@ export class AuthService {
   }
 
   async logout(): Promise<void> {
+    this.clearLocalSession();
+
     const client = this.supabaseService.client;
     if (client && client.auth) {
       try {
@@ -573,12 +574,11 @@ export class AuthService {
         console.warn('⚠️ [AuthService] Supabase signOut notice:', e);
       }
     }
-
-    this.clearLocalSession();
   }
 
   switchUserRole(role: UserRole, name: string): void {
     if (!this.currentUser) return;
+    if (this.supabaseService.client && !this.isSuperAdmin) return;
     const updated: AppUser = {
       ...this.currentUser,
       role,

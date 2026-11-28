@@ -214,8 +214,10 @@ BEGIN
         u.is_active
     FROM public.app_users u
     WHERE u.is_active = true
-      AND (u.pin = trim(p_pin) OR u.manager_pin = trim(p_pin))
-      AND (p_org_id IS NULL OR p_org_id = '' OR p_org_id = 'org-default' OR u.organization_id = p_org_id)
+      AND u.manager_pin = trim(p_pin)
+      AND p_org_id IS NOT NULL
+      AND p_org_id <> ''
+      AND u.organization_id = p_org_id
     LIMIT 1;
 END;
 $$;
@@ -227,7 +229,7 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 BEGIN
-    IF p_pin IS NULL OR length(trim(p_pin)) < 4 THEN
+    IF p_pin IS NULL OR length(trim(p_pin)) < 4 OR p_org_id IS NULL OR p_org_id = '' THEN
         RETURN false;
     END IF;
 
@@ -235,8 +237,8 @@ BEGIN
         SELECT 1 FROM public.app_users u
         WHERE u.is_active = true
           AND u.role IN ('SUPER_ADMIN', 'ORG_ADMIN', 'BRANCH_MANAGER', 'RESTAURANT_MANAGER')
-          AND (u.pin = trim(p_pin) OR u.manager_pin = trim(p_pin))
-          AND (p_org_id IS NULL OR p_org_id = '' OR p_org_id = 'org-default' OR u.organization_id = p_org_id)
+          AND u.manager_pin = trim(p_pin)
+          AND u.organization_id = p_org_id
     );
 END;
 $$;
@@ -296,15 +298,31 @@ CREATE POLICY "Super Admin Manage Users" ON public.app_users
   FOR ALL USING (public.is_super_admin())
   WITH CHECK (public.is_super_admin());
 
+CREATE OR REPLACE FUNCTION public.is_org_admin_or_manager()
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.app_users
+    WHERE (id::text = auth.uid()::text OR email = (auth.jwt() ->> 'email'))
+      AND is_active = true
+      AND role IN ('SUPER_ADMIN', 'ORG_ADMIN', 'BRANCH_MANAGER')
+  );
+$$;
+
 CREATE POLICY "Org Admin Manage Branch Users" ON public.app_users
   FOR ALL USING (
     auth.role() = 'authenticated'
     AND organization_id = public.get_auth_user_org_id()
-    AND (public.is_super_admin() OR (SELECT role FROM public.app_users WHERE (id::text = auth.uid()::text OR email = (auth.jwt() ->> 'email')) LIMIT 1) IN ('ORG_ADMIN', 'BRANCH_MANAGER'))
+    AND (public.is_super_admin() OR public.is_org_admin_or_manager())
   )
   WITH CHECK (
     auth.role() = 'authenticated'
     AND organization_id = public.get_auth_user_org_id()
+    AND (public.is_super_admin() OR public.is_org_admin_or_manager())
   );
 
 CREATE POLICY "Staff Read Own Profile" ON public.app_users

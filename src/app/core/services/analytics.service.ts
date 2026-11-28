@@ -285,7 +285,7 @@ export class AnalyticsService {
     const repeatCount = customers.filter(c => (c.visit_count || 1) > 1).length;
     const repeatPct = totalReg > 0 ? Math.round((repeatCount / totalReg) * 1000) / 10 : 0;
 
-    const settled = orders.filter(o => o.is_settled || o.status === 'SETTLED');
+    const settled = orders.filter(o => o.status !== 'CANCELLED' && (o.is_settled || o.status === 'SETTLED'));
     const totalSpent = settled.reduce((sum, o) => sum + (Number(o.total_amount) || 0), 0);
     const avgSpend = settled.length > 0 ? Math.round(totalSpent / settled.length) : 0;
 

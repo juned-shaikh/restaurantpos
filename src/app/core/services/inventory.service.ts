@@ -101,16 +101,22 @@ export class InventoryService {
       const savedItems = await this.storageService.getItem<InventoryItem[]>(`orderrestro_inventory_items_${orgId}`);
       if (savedItems && Array.isArray(savedItems)) {
         this.ingredientsSubject.next(savedItems);
+      } else {
+        this.ingredientsSubject.next([]);
       }
 
       const savedWaste = await this.storageService.getItem<WasteLog[]>(`orderrestro_waste_logs_${orgId}`);
       if (savedWaste && Array.isArray(savedWaste)) {
         this.wasteLogsSubject.next(savedWaste);
+      } else {
+        this.wasteLogsSubject.next([]);
       }
 
       const savedRecipes = await this.storageService.getItem<Recipe[]>(`orderrestro_recipes_${orgId}`);
       if (savedRecipes && Array.isArray(savedRecipes)) {
         this.recipesSubject.next(savedRecipes);
+      } else {
+        this.recipesSubject.next([]);
       }
     } catch (e) {}
 
@@ -385,29 +391,33 @@ export class InventoryService {
     this.setIngredientsState(updated);
     this.setWasteLogsState([newLog, ...this.wasteLogs]);
 
-    // Persist log to Supabase
-    this.supabaseService
-      .from('waste_logs')
-      .insert([newLog])
-      .then((res: any) => {
-        if (res?.error) console.warn('Supabase waste_logs insert error:', res.error);
-      })
-      .catch((err: any) => console.error(err));
-
-    // Update stock in Supabase
-    if (updatedItem) {
-      const itemToUpdate = updatedItem as InventoryItem;
+    // Persist log & stock to Supabase when connected; queue offline otherwise
+    if (this.supabaseService.client) {
       this.supabaseService
-        .from('inventory_items')
-        .update({
-          current_stock: itemToUpdate.current_stock,
-          is_low_stock: itemToUpdate.is_low_stock
-        })
-        .eq('id', itemToUpdate.id)
+        .from('waste_logs')
+        .insert([newLog])
         .then((res: any) => {
-          if (res?.error) console.warn('Supabase stock update error:', res.error);
+          if (res?.error) console.warn('Supabase waste_logs insert error:', res.error);
         })
         .catch((err: any) => console.error(err));
+
+      if (updatedItem) {
+        const itemToUpdate = updatedItem as InventoryItem;
+        this.supabaseService
+          .from('inventory_items')
+          .update({
+            current_stock: itemToUpdate.current_stock,
+            is_low_stock: itemToUpdate.is_low_stock
+          })
+          .eq('id', itemToUpdate.id)
+          .then((res: any) => {
+            if (res?.error) console.warn('Supabase stock update error:', res.error);
+          })
+          .catch((err: any) => console.error(err));
+      }
+    } else if (updatedItem) {
+      const itemToUpdate = updatedItem as InventoryItem;
+      this.offlineSync.queueInventoryUpdate(itemToUpdate.id, itemToUpdate.current_stock, itemToUpdate.is_low_stock || false);
     }
   }
 

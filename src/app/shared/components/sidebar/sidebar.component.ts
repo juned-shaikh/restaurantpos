@@ -1,5 +1,6 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, OnDestroy } from '@angular/core';
 import { Router } from '@angular/router';
+import { Subscription } from 'rxjs';
 import { TenantService } from '../../../core/services/tenant.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { UiService } from '../../../core/services/ui.service';
@@ -20,7 +21,8 @@ interface NavItem {
   templateUrl: './sidebar.component.html',
   styleUrls: ['./sidebar.component.scss']
 })
-export class SidebarComponent implements OnInit {
+export class SidebarComponent implements OnInit, OnDestroy {
+  private subs = new Subscription();
   currentOrg: Organization | null = null;
   activeBranch: Branch | null = null;
   branches: Branch[] = [];
@@ -52,11 +54,15 @@ export class SidebarComponent implements OnInit {
   ) {}
 
   ngOnInit(): void {
-    this.tenantService.currentOrg$.subscribe(org => this.currentOrg = org);
-    this.tenantService.activeBranch$.subscribe(b => this.activeBranch = b);
-    this.tenantService.branches$.subscribe(bList => this.branches = bList);
-    this.authService.currentUser$.subscribe(u => this.currentUser = u);
-    this.uiService.sidebarOpen$.subscribe(open => this.isMobileOpen = open);
+    this.subs.add(this.tenantService.currentOrg$.subscribe(org => this.currentOrg = org));
+    this.subs.add(this.tenantService.activeBranch$.subscribe(b => this.activeBranch = b));
+    this.subs.add(this.tenantService.branches$.subscribe(bList => this.branches = bList));
+    this.subs.add(this.authService.currentUser$.subscribe(u => this.currentUser = u));
+    this.subs.add(this.uiService.sidebarOpen$.subscribe(open => this.isMobileOpen = open));
+  }
+
+  ngOnDestroy(): void {
+    this.subs.unsubscribe();
   }
 
   // Filter based on RBAC and active Branch Feature Toggles

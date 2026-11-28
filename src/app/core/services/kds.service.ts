@@ -375,8 +375,7 @@ export class KdsService {
       const targetOrderId = updatedTicket.order_id || updatedTicket.id;
       this.updateOrderInSupabaseKitchen(
         targetOrderId,
-        updatedTicket.status === 'READY' ? 'READY' : (updatedTicket.status === 'PREPARING' ? 'PREPARING' : 'IN_KITCHEN'),
-        updatedTicket.items
+        updatedTicket.status === 'READY' ? 'READY' : (updatedTicket.status === 'PREPARING' ? 'PREPARING' : 'IN_KITCHEN')
       );
     }
   }
@@ -411,7 +410,8 @@ export class KdsService {
     this.persistTicketsLocally();
 
     if (Object.keys(updatedFields).length > 0) {
-      this.updateTicketInSupabase(ticketId, updatedFields);
+      const { bumped_at, ...dbFields } = updatedFields;
+      this.updateTicketInSupabase(ticketId, dbFields);
       const dbStatus =
         updatedFields.status === 'READY' ? 'READY'
         : updatedFields.status === 'PREPARING' ? 'PREPARING'
@@ -430,7 +430,7 @@ export class KdsService {
     this.ticketsSubject.next(updated.filter(t => t.status !== 'BUMPED'));
     this.persistTicketsLocally();
 
-    this.updateTicketInSupabase(ticketId, { status: 'BUMPED', bumped_at: new Date().toISOString() });
+    this.updateTicketInSupabase(ticketId, { status: 'BUMPED' });
     this.updateOrderInSupabaseKitchen(targetOrderId, 'SERVED');
   }
 
@@ -444,7 +444,7 @@ export class KdsService {
     this.ticketsSubject.next(this.tickets.filter(t => t.id !== ticketId && t.order_id !== targetOrderId));
     this.persistTicketsLocally();
 
-    this.updateTicketInSupabase(ticketId, { status: 'CANCELLED', bumped_at: new Date().toISOString() });
+    this.updateTicketInSupabase(ticketId, { status: 'CANCELLED' });
     if (this.supabaseService.client) {
       this.supabaseService.from('orders')
         .update({ status: 'CANCELLED', special_notes: `KOT Rejected: ${reason}` })
@@ -462,7 +462,7 @@ export class KdsService {
     if (!hasTicket) return;
     this.ticketsSubject.next(this.tickets.filter(t => t.order_id !== orderId && t.id !== orderId));
     this.persistTicketsLocally();
-    this.updateTicketInSupabase(orderId, { status: 'CANCELLED', bumped_at: new Date().toISOString() });
+    this.updateTicketInSupabase(orderId, { status: 'CANCELLED' });
   }
 
   getStationPerformanceMetrics(): KdsPerformanceMetric[] {

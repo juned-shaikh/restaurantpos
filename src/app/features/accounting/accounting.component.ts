@@ -9,7 +9,7 @@ import { AuthService } from '../../core/services/auth.service';
 import { CashClosing, Expense, MonthlyBudget, ProfitAndLossSummary, TaxReportSummary } from '../../core/models/finance.model';
 import { Order } from '../../core/models/order.model';
 import { InventoryItem } from '../../core/models/inventory.model';
-import { getLocalDateString } from '../../core/utils/date.util';
+import { getLocalDateString, getLocalMonthString, toLocalDateString } from '../../core/utils/date.util';
 
 @Component({
   selector: 'app-accounting',
@@ -139,7 +139,7 @@ export class AccountingComponent implements OnInit, OnDestroy {
     // 4. Subscribe to Live Orders from POS & load full date range for complete financials
     this.subs.add(
       this.orderService.activeOrders$.subscribe(async orders => {
-        const localSettled = orders.filter(o => o.is_settled || o.status === 'SETTLED');
+        const localSettled = orders.filter(o => (o.is_settled || o.status === 'SETTLED') && o.status !== 'CANCELLED');
         this.settledOrders = localSettled;
 
         // Dynamically auto-sync cash sales if cashier hasn't manually overridden it
@@ -525,11 +525,11 @@ export class AccountingComponent implements OnInit, OnDestroy {
 
   get displayedMonthlyTrend() {
     const monthsMap = new Map<string, { month: string; total: number; cash: number; upi: number; card: number; orders: number; isCurrent: boolean }>();
-    const currentMonthKey = new Date().toISOString().substring(0, 7);
+    const currentMonthKey = getLocalMonthString();
 
     for (const order of this.settledOrders) {
       const dateStr = order.settled_at || order.created_at || '';
-      const key = dateStr.substring(0, 7);
+      const key = toLocalDateString(dateStr).substring(0, 7);
       if (!key) continue;
 
       if (!monthsMap.has(key)) {
@@ -687,8 +687,9 @@ export class AccountingComponent implements OnInit, OnDestroy {
   }
 
   recalculateStatements(): void {
-    this.pnl = this.financeService.getProfitAndLossSummary(this.settledOrders, this.selectedPeriod);
-    this.taxSummaries = this.financeService.getTaxReportSummary(this.settledOrders);
+    const periodOrders = this.getOrdersForPeriod(this.selectedPeriod);
+    this.pnl = this.financeService.getProfitAndLossSummary(periodOrders, this.selectedPeriod);
+    this.taxSummaries = this.financeService.getTaxReportSummary(periodOrders);
   }
 
   recordCashClose(): void {

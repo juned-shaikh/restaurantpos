@@ -1,4 +1,5 @@
 import { Component, OnInit, OnDestroy } from '@angular/core';
+import { Subscription } from 'rxjs';
 import { KdsService } from '../../core/services/kds.service';
 import { KotTicket, KitchenStation, KdsPerformanceMetric } from '../../core/models/kds.model';
 import { PrintService } from '../../core/services/print.service';
@@ -17,6 +18,7 @@ export class KdsComponent implements OnInit, OnDestroy {
   showMetricsModal = false;
   metrics: KdsPerformanceMetric[] = [];
   timerInterval: ReturnType<typeof setInterval> | null = null;
+  private subs = new Subscription();
 
   // Reject Modal State
   showRejectModal = false;
@@ -38,11 +40,11 @@ export class KdsComponent implements OnInit, OnDestroy {
   ) {}
 
   ngOnInit(): void {
-    this.kdsService.stations$.subscribe(s => this.stations = s);
-    this.kdsService.tickets$.subscribe(t => {
+    this.subs.add(this.kdsService.stations$.subscribe(s => this.stations = s));
+    this.subs.add(this.kdsService.tickets$.subscribe(t => {
       this.tickets = t;
       this.recalculateElapsedMinutes();
-    });
+    }));
 
     this.metrics = this.kdsService.getStationPerformanceMetrics();
 
@@ -53,6 +55,7 @@ export class KdsComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.subs.unsubscribe();
     if (this.timerInterval) {
       clearInterval(this.timerInterval);
     }

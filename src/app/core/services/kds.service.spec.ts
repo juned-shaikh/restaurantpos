@@ -14,7 +14,8 @@ describe('KdsService (Kitchen Display Operations Engine)', () => {
   beforeEach(() => {
     mockSoundService = {
       playSuccessChime: jasmine.createSpy('playSuccessChime'),
-      playKotDing: jasmine.createSpy('playKotDing')
+      playKotDing: jasmine.createSpy('playKotDing'),
+      playNewKotChime: jasmine.createSpy('playNewKotChime')
     };
 
     mockSupabaseService = {
@@ -60,9 +61,123 @@ describe('KdsService (Kitchen Display Operations Engine)', () => {
     expect(stations.some(s => s.code === 'GRILL')).toBeTrue();
   });
 
-  it('should track kitchen tickets and update status across lifecycle', () => {
-    let tickets: any[] = [];
-    service.tickets$.subscribe(t => tickets = t);
-    expect(Array.isArray(tickets)).toBeTrue();
+  it('should create tickets, merge Round-2 re-orders for same order_id without duplicating old items, and advance full lifecycle', () => {
+    service.createTicket({
+      organization_id: 'org-test',
+      branch_id: 'branch-test',
+      order_id: 'ord-101',
+      order_number: '101',
+      kitchen_station_id: 'st-01',
+      kot_number: 'KOT-101',
+      table_number: 'T-01',
+      order_type: 'DINE_IN',
+      status: 'PENDING',
+      items: [
+        { id: 'ki-1', kot_ticket_id: 'ord-101', order_item_id: 'oi-1', menu_item_id: 'm1', name: 'Chai', quantity: 1, is_struck_through: false, created_at: new Date().toISOString() }
+      ]
+    });
+
+    expect(service.tickets.length).toBe(1);
+    expect(mockSoundService.playNewKotChime).toHaveBeenCalledTimes(1);
+
+    // Advance PENDING -> ACCEPTED -> PREPARING -> READY -> SERVED
+    service.advanceTicketStatus('ord-101');
+    expect(service.tickets[0].status).toBe('ACCEPTED');
+
+    service.advanceTicketStatus('ord-101');
+    expect(service.tickets[0].status).toBe('PREPARING');
+    expect(service.tickets[0].prep_started_at).toBeTruthy();
+
+    // Round 2 re-order merges new item and resets to PENDING without duplicating oi-1
+    service.createTicket({
+      organization_id: 'org-test',
+      branch_id: 'branch-test',
+      order_id: 'ord-101',
+      order_number: '101',
+      kitchen_station_id: 'st-01',
+      kot_number: 'KOT-101-R2',
+      table_number: 'T-01',
+      order_type: 'DINE_IN',
+      status: 'PENDING',
+      items: [
+        { id: 'ki-1', kot_ticket_id: 'ord-101', order_item_id: 'oi-1', menu_item_id: 'm1', name: 'Chai', quantity: 1, is_struck_through: false, created_at: new Date().toISOString() },
+        { id: 'ki-2', kot_ticket_id: 'ord-101', order_item_id: 'oi-2', menu_item_id: 'm2', name: 'Samosa', quantity: 2, is_struck_through: false, created_at: new Date().toISOString() }
+      ]
+    });
+    expect(service.tickets.length).toBe(1);
+    expect(service.tickets[0].items.length).toBe(2);
+    expect(service.tickets[0].status).toBe('PENDING');
+
+    // Toggle item strike-through
+    service.toggleItemStrikeThrough('ord-101', 'ki-1');
+    expect(service.tickets[0].items[0].is_struck_through).toBeTrue();
+
+    service.advanceTicketStatus('ord-101'); // ACCEPTED
+    service.advanceTicketStatus('ord-101'); // PREPARING
+    service.advanceTicketStatus('ord-101'); // READY
+    expect(service.tickets[0].status).toBe('READY');
+    service.advanceTicketStatus('ord-101'); // SERVED
+    expect(service.tickets[0].status).toBe('SERVED');
+
+    // Advancing unknown ticket id is safe no-op
+    expect(() => service.advanceTicketStatus('unknown-ticket')).not.toThrow();
+  });
+
+  it('should bump, reject, and cancel tickets for orders cleanly', () => {
+    service.createTicket({
+      organization_id: 'org-test',
+      branch_id: 'branch-test',
+      order_id: 'ord-a',
+      order_number: '201',
+      kitchen_station_id: 'st-01',
+      kot_number: 'KOT-201',
+      table_number: 'T-02',
+      order_type: 'DINE_IN',
+      status: 'READY',
+      items: []
+    });
+    service.createTicket({
+      organization_id: 'org-test',
+      branch_id: 'branch-test',
+      order_id: 'ord-b',
+      order_number: '202',
+      kitchen_station_id: 'st-02',
+      kot_number: 'KOT-202',
+      table_number: 'T-03',
+      order_type: 'DINE_IN',
+      status: 'PENDING',
+      items: []
+    });
+
+    service.bumpTicket('ord-a');
+    expect(service.tickets.some(t => t.id === 'ord-a')).toBeFalse();
+
+    service.rejectTicket('ord-b', 'Out of stock');
+    expect(service.tickets.length).toBe(0);
+
+    // Cancelling non-existent order ticket is safe no-op
+    expect(() => service.cancelTicketForOrder('non-existent')).not.toThrow();
+  });
+
+  it('should compute station performance metrics including late tickets (> 20 mins)', () => {
+    const oldCreated = new Date(Date.now() - 25 * 60000).toISOString();
+    service.createTicket({
+      organization_id: 'org-test',
+      branch_id: 'branch-test',
+      order_id: 'ord-late',
+      order_number: '301',
+      kitchen_station_id: 'st-01',
+      kot_number: 'KOT-301',
+      table_number: 'T-05',
+      order_type: 'DINE_IN',
+      status: 'PENDING',
+      items: []
+    });
+    (service as any).ticketsSubject.next([{ ...service.tickets[0], created_at: oldCreated }]);
+
+    const metrics = service.getStationPerformanceMetrics();
+    const bar = metrics.find(m => m.station_name.includes('Coffee'))!;
+    expect(bar.total_kots).toBe(1);
+    expect(bar.late_tickets_count).toBe(1);
   });
 });

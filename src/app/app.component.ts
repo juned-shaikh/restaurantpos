@@ -1,5 +1,6 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, OnDestroy } from '@angular/core';
 import { Router, NavigationEnd } from '@angular/router';
+import { Subscription } from 'rxjs';
 import { filter } from 'rxjs/operators';
 import { RealtimeSyncService } from './core/services/realtime-sync.service';
 import { SecurityService, SecurityApprovalRequest } from './core/services/security.service';
@@ -9,13 +10,14 @@ import { SecurityService, SecurityApprovalRequest } from './core/services/securi
   templateUrl: './app.component.html',
   styleUrls: ['./app.component.scss']
 })
-export class AppComponent implements OnInit {
+export class AppComponent implements OnInit, OnDestroy {
   title = 'Restaurant & Cafe POS ERP SaaS';
   isAuthPage = false;
 
   approvalRequest: SecurityApprovalRequest | null = null;
   enteredPin: string = '';
   pinError: string = '';
+  private subs = new Subscription();
 
   constructor(
     private realtimeSync: RealtimeSyncService,
@@ -32,17 +34,25 @@ export class AppComponent implements OnInit {
 
     this.isAuthPage = isStandaloneRoute(window.location.pathname);
 
-    this.router.events.pipe(
-      filter(event => event instanceof NavigationEnd)
-    ).subscribe((event: any) => {
-      this.isAuthPage = isStandaloneRoute(event.urlAfterRedirects || event.url);
-    });
+    this.subs.add(
+      this.router.events.pipe(
+        filter(event => event instanceof NavigationEnd)
+      ).subscribe((event: any) => {
+        this.isAuthPage = isStandaloneRoute(event.urlAfterRedirects || event.url);
+      })
+    );
 
-    this.securityService.activeApprovalRequest$.subscribe(req => {
-      this.approvalRequest = req;
-      this.enteredPin = '';
-      this.pinError = '';
-    });
+    this.subs.add(
+      this.securityService.activeApprovalRequest$.subscribe(req => {
+        this.approvalRequest = req;
+        this.enteredPin = '';
+        this.pinError = '';
+      })
+    );
+  }
+
+  ngOnDestroy(): void {
+    this.subs.unsubscribe();
   }
 
   appendPin(digit: string): void {
@@ -57,13 +67,17 @@ export class AppComponent implements OnInit {
     this.pinError = '';
   }
 
-  submitPin(): void {
+  async submitPin(): Promise<void> {
     if (!this.enteredPin) {
       this.pinError = 'Please enter 4-digit Manager PIN';
       return;
     }
 
-    if (this.securityService.verifyPin(this.enteredPin)) {
+    const isValid = this.securityService.verifyPinCloud
+      ? await this.securityService.verifyPinCloud(this.enteredPin)
+      : this.securityService.verifyPin(this.enteredPin);
+
+    if (isValid) {
       if (this.approvalRequest) {
         this.approvalRequest.resolve(true);
       }

@@ -157,15 +157,21 @@ export class OfflineSyncService {
   /**
    * Real Supabase cloud sync engine for offline-queued orders, inventory, and expenses
    */
+  private isSyncing = false;
+
   async autoSync(): Promise<number> {
+    if (this.isSyncing) return 0;
     const client = this.supabaseService.client;
     if (!client) {
       console.log('ℹ️ [OfflineSync] Supabase client not ready yet. Retrying in background...');
       return 0;
     }
 
+    this.isSyncing = true;
     this.isSyncingSubject.next(true);
     let successfullySynced = 0;
+
+    try {
 
     // 1. Sync Orders
     const orderQueue = [...this.ordersQueue];
@@ -214,9 +220,11 @@ export class OfflineSyncService {
         }
       }
 
-      this.ordersQueue = remainingOrders;
-      if (remainingOrders.length > 0) {
-        this.storageService.setItem(this.QUEUE_KEY_ORDERS, remainingOrders);
+      const processedIds = new Set(orderQueue.map(o => o.id));
+      const newlyQueued = this.ordersQueue.filter(o => !processedIds.has(o.id));
+      this.ordersQueue = [...remainingOrders, ...newlyQueued];
+      if (this.ordersQueue.length > 0) {
+        this.storageService.setItem(this.QUEUE_KEY_ORDERS, this.ordersQueue);
       } else {
         this.storageService.removeItem(this.QUEUE_KEY_ORDERS);
       }
@@ -283,10 +291,13 @@ export class OfflineSyncService {
       }
     }
 
-    this.updateQueuedCount();
-    this.isSyncingSubject.next(false);
-    console.log(`✅ [OfflineSync] Auto-sync complete. Synced items: ${successfullySynced}`);
-    return successfullySynced;
+      this.updateQueuedCount();
+      console.log(`✅ [OfflineSync] Auto-sync complete. Synced items: ${successfullySynced}`);
+      return successfullySynced;
+    } finally {
+      this.isSyncing = false;
+      this.isSyncingSubject.next(false);
+    }
   }
 
   clearQueue(): void {

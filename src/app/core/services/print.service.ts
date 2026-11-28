@@ -184,9 +184,9 @@ export class PrintService {
           ${order.discount_approved_by ? `<div style="font-size: 10px; color: #555;">(Mgr Approval PIN Auth)</div>` : ''}
         ` : ''}
         <div class="row"><span>Taxable Value:</span><span>₹${order.taxable_amount.toFixed(2)}</span></div>
-        <div class="row"><span>CGST (${branch.default_cgst_pct || 2.5}%):</span><span>₹${order.cgst_amount.toFixed(2)}</span></div>
-        <div class="row"><span>SGST (${branch.default_sgst_pct || 2.5}%):</span><span>₹${order.sgst_amount.toFixed(2)}</span></div>
-        ${order.round_off !== 0 ? `<div class="row"><span>Round Off:</span><span>₹${order.round_off.toFixed(2)}</span></div>` : ''}
+        <div class="row"><span>CGST (${branch.default_cgst_pct ?? 2.5}%):</span><span>₹${(order.cgst_amount || 0).toFixed(2)}</span></div>
+        <div class="row"><span>SGST (${branch.default_sgst_pct ?? 2.5}%):</span><span>₹${(order.sgst_amount || 0).toFixed(2)}</span></div>
+        ${(order.round_off || 0) !== 0 ? `<div class="row"><span>Round Off:</span><span>₹${(order.round_off || 0).toFixed(2)}</span></div>` : ''}
 
         <div class="dashed"></div>
 

@@ -743,10 +743,10 @@ $$ LANGUAGE SQL STABLE SECURITY DEFINER;
 
 -- Safe re-creatable policies
 DROP POLICY IF EXISTS org_orders_isolation ON orders;
-CREATE POLICY org_orders_isolation ON orders FOR ALL USING (organization_id = current_user_org_id() OR current_user_org_id() IS NULL);
+CREATE POLICY org_orders_isolation ON orders FOR ALL USING (organization_id = current_user_org_id());
 
 DROP POLICY IF EXISTS org_tables_isolation ON tables;
-CREATE POLICY org_tables_isolation ON tables FOR ALL USING (organization_id = current_user_org_id() OR current_user_org_id() IS NULL);
+CREATE POLICY org_tables_isolation ON tables FOR ALL USING (organization_id = current_user_org_id());
 
 DROP POLICY IF EXISTS org_menu_isolation ON menu_items;
-CREATE POLICY org_menu_isolation ON menu_items FOR ALL USING (organization_id = current_user_org_id() OR current_user_org_id() IS NULL);
+CREATE POLICY org_menu_isolation ON menu_items FOR ALL USING (organization_id = current_user_org_id());

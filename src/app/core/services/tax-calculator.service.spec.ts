@@ -17,7 +17,6 @@ describe('TaxCalculatorService (Financial & Tax Math Engine)', () => {
 
   describe('GST Tax Calculation (Exclusive 5% GST: 2.5% CGST + 2.5% SGST)', () => {
     it('should compute exact 5% GST and rounding on clean amount', () => {
-      // Subtotal = 1000, 0% discount
       const result = service.calculateTax(1000, 0, 2.5, 2.5, false);
 
       expect(result.subtotal).toBe(1000);
@@ -31,7 +30,6 @@ describe('TaxCalculatorService (Financial & Tax Math Engine)', () => {
     });
 
     it('should apply discount before computing taxes', () => {
-      // Subtotal = 1000, 10% discount -> 900 taxable
       const result = service.calculateTax(1000, 10, 2.5, 2.5, false);
 
       expect(result.subtotal).toBe(1000);
@@ -44,11 +42,25 @@ describe('TaxCalculatorService (Financial & Tax Math Engine)', () => {
     });
 
     it('should correctly handle rounding off for fractional paisa totals', () => {
-      // Subtotal = 333, 2.5% CGST = 8.325 -> 8.33, SGST = 8.33. Total = 349.66 -> Rounded = 350, roundOff = +0.34
       const result = service.calculateTax(333, 0, 2.5, 2.5, false);
 
       expect(result.grandTotal).toBe(350);
       expect(result.roundOff).toBe(0.36);
+    });
+
+    it('should handle zero subtotal, 100% discount, over-100% discount clamp, and 0% tax edge cases', () => {
+      const zeroRes = service.calculateTax(0, 10, 2.5, 2.5, false);
+      expect(zeroRes.taxableAmount).toBe(0);
+      expect(zeroRes.grandTotal).toBe(0);
+
+      const fullDisc = service.calculateTax(500, 150, 2.5, 2.5, false);
+      expect(fullDisc.taxableAmount).toBe(0);
+      expect(fullDisc.totalTax).toBe(0);
+      expect(fullDisc.grandTotal).toBe(0);
+
+      const noTax = service.calculateTax(200, 0, 0, 0, false);
+      expect(noTax.totalTax).toBe(0);
+      expect(noTax.grandTotal).toBe(200);
     });
   });
 
@@ -61,11 +73,20 @@ describe('TaxCalculatorService (Financial & Tax Math Engine)', () => {
       expect(result.sgstAmount).toBe(2.5);
       expect(result.grandTotal).toBe(105);
     });
+
+    it('should handle inclusive calculation with discount and custom composite rate', () => {
+      const result = service.calculateTax(210, 50, 5, 0, true);
+      expect(result.discountAmount).toBe(105);
+      expect(result.taxableAmount).toBe(100);
+      expect(result.cgstAmount).toBe(5);
+      expect(result.sgstAmount).toBe(0);
+      expect(result.grandTotal).toBe(105);
+    });
   });
 
   describe('UPI Intent String Generator', () => {
-    it('should generate valid NPCI UPI intent URI formatted for Dynamic QR codes', () => {
-      const upiUri = service.generateUpiIntentString('cafe@upi', 'Urban Cafe', 450.50, 'ORD-101');
+    it('should generate valid NPCI UPI intent URI formatted for Dynamic QR codes and trim whitespace', () => {
+      const upiUri = service.generateUpiIntentString('  cafe@upi  ', '  Urban Cafe  ', 450.5, 'ORD-101');
 
       expect(upiUri).toContain('upi://pay?');
       expect(upiUri).toContain('pa=cafe%40upi');

@@ -39,7 +39,7 @@
           (click)="selectedCategoryId = cat.id"
         >
           <span>{{ cat.name }}</span>
-          <span class="cat-count">{{ cat.item_count || 2 }}</span>
+          <span class="cat-count">{{ cat.item_count ?? 0 }}</span>
         </div>
       </div>
 

@@ -124,12 +124,19 @@ export class FinanceService {
       const savedExpenses = await this.storageService.getItem<Expense[]>(`orderrestro_accounting_expenses_${orgId}`);
       if (savedExpenses && Array.isArray(savedExpenses)) {
         this.expensesSubject.next(savedExpenses);
+      } else {
+        this.expensesSubject.next([]);
       }
 
       const savedClosings = await this.storageService.getItem<CashClosing[]>(`orderrestro_accounting_cash_closings_${orgId}`);
       if (savedClosings && Array.isArray(savedClosings)) {
         this.cashClosingsSubject.next(savedClosings);
+      } else {
+        this.cashClosingsSubject.next([]);
       }
+
+      const savedOverheads = await this.storageService.getItem<MonthlyOverheads>(`orderrestro_fixed_overheads_${orgId}`);
+      this.overheads = savedOverheads || { store_rent: 0, utilities: 0, staff_payroll: 0 };
 
       this.recalculateBudgets();
     } catch (e) {}
@@ -561,9 +568,9 @@ export class FinanceService {
         break;
     }
 
-    const grossSales = Math.round((baseGross + liveSales) * 100) / 100;
+    const netSales = Math.max(0, Math.round((baseGross + liveSales) * 100) / 100);
     const totalDiscounts = Math.round((baseDiscounts + liveDiscounts) * 100) / 100;
-    const netSales = Math.max(0, Math.round((grossSales - totalDiscounts) * 100) / 100);
+    const grossSales = Math.round((netSales + totalDiscounts) * 100) / 100;
 
     // 28% Food & Raw ingredient cost (industry benchmark for upscale cafe)
     const cogs = Math.round(netSales * 0.28 * 100) / 100;

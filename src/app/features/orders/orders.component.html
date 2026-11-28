@@ -211,7 +211,7 @@
             </div>
 
             <button type="button" class="add-mod-btn" (click)="openItemModifierModal(item)">
-              <i class="ri-edit-2-line"></i> {{ (item.modifiers.length || item.notes) ? 'Edit Modifiers' : '+ Modifiers / Note' }}
+              <i class="ri-edit-2-line"></i> {{ (item.modifiers?.length || item.notes) ? 'Edit Modifiers' : '+ Modifiers / Note' }}
             </button>
           </div>
           <div class="qty-stepper">

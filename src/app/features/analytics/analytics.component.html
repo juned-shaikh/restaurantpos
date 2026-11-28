@@ -97,7 +97,7 @@
         </div>
         <div class="metric-value">{{ kpis.pending_kot_count || 0 }} KOTs</div>
         <div class="metric-subtitle">
-          Avg Prep Time: {{ kpis.avg_prep_time_mins || 8.4 }} mins
+          Avg Prep Time: {{ kpis.avg_prep_time_mins ?? 0 }} mins
         </div>
       </div>
     </div>

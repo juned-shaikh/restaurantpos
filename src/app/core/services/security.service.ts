@@ -24,7 +24,10 @@ export interface SecurityApprovalRequest {
   providedIn: 'root'
 })
 export class SecurityService {
-  private readonly PIN_STORAGE_KEY = 'orderrestro_manager_pin_v1';
+  private get PIN_STORAGE_KEY(): string {
+    const orgId = this.tenantService?.currentOrg?.id || 'org-default';
+    return `orderrestro_manager_pin_v1_${orgId}`;
+  }
 
   private activeApprovalRequestSubject = new BehaviorSubject<SecurityApprovalRequest | null>(null);
   activeApprovalRequest$: Observable<SecurityApprovalRequest | null> = this.activeApprovalRequestSubject.asObservable();
@@ -36,7 +39,7 @@ export class SecurityService {
 
   get currentManagerPin(): string {
     try {
-      return localStorage.getItem(this.PIN_STORAGE_KEY) || '';
+      return localStorage.getItem(this.PIN_STORAGE_KEY) || localStorage.getItem('orderrestro_manager_pin_v1') || '';
     } catch {
       return '';
     }
@@ -90,6 +93,7 @@ export class SecurityService {
         if (Array.isArray(parsed)) {
           const isAuthorized = parsed.some((item: any) => {
             const s = item.user || item;
+            if (s.organization_id && s.organization_id !== orgId) return false;
             const validUserPin = s.manager_pin || s.pin;
             const pinMatch = validUserPin && (validUserPin === cleanPin);
             const isManagerRole = ['SUPER_ADMIN', 'ORG_ADMIN', 'BRANCH_MANAGER', 'RESTAURANT_MANAGER'].includes(s.role);
@@ -139,7 +143,7 @@ export class SecurityService {
    */
   requestManagerApproval(action: string, description: string): Promise<boolean> {
     try {
-      const savedSession = localStorage.getItem('orderrestro_session_v3');
+      const savedSession = localStorage.getItem('orderrestro_session_v4') || localStorage.getItem('orderrestro_session_v3');
       if (savedSession) {
         const env = JSON.parse(savedSession);
         const role = env?.user?.role;

@@ -215,7 +215,9 @@ export class CrmService {
   }
 
   getCustomerByPhone(phone: string): Customer | undefined {
-    return this.customers.find(c => c.phone.replace(/\D/g, '').endsWith(phone.replace(/\D/g, '')));
+    const clean = (phone || '').replace(/\D/g, '');
+    if (!clean) return undefined;
+    return this.customers.find(c => (c.phone || '').replace(/\D/g, '').endsWith(clean));
   }
 
   addCustomer(customer: Omit<Customer, 'id' | 'created_at' | 'organization_id' | 'total_spent' | 'visit_count' | 'loyalty_points' | 'membership_tier' | 'referral_code'>): Customer {
@@ -248,10 +250,11 @@ export class CrmService {
     const existing = this.getCustomerByPhone(cleanPhone);
 
     if (existing) {
+      const amt = Number(orderAmount) || 0;
       const updatedCustomer: Customer = {
         ...existing,
         full_name: customerName?.trim() || existing.full_name,
-        total_spent: Number(((existing.total_spent || 0) + orderAmount).toFixed(2)),
+        total_spent: Number(((existing.total_spent || 0) + amt).toFixed(2)),
         visit_count: (existing.visit_count || 0) + 1,
         loyalty_points: (existing.loyalty_points || 0) + pointsEarned,
         last_visit_at: nowIso

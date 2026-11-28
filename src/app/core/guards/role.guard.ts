@@ -14,10 +14,12 @@ export class RoleGuard implements CanActivate {
     private toast: ToastService
   ) {}
 
-  canActivate(
+  async canActivate(
     route: ActivatedRouteSnapshot,
     state: RouterStateSnapshot
-  ): boolean | UrlTree {
+  ): Promise<boolean | UrlTree> {
+    await this.authService.waitForSessionRestore();
+
     // 1. Ensure user is logged in
     if (!this.authService.isAuthenticated || !this.authService.currentUser) {
       return this.router.createUrlTree(['/login']);
