@@ -25,32 +25,6 @@
   </div>
 
   <div class="header-right">
-    <!-- Table Guest Alerts Bell -->
-    <div class="alerts-wrapper">
-      <button class="icon-action-btn" (click)="toggleRequests()" title="Guest Alerts">
-        <i class="ri-notification-3-line icon"></i>
-        <span class="alert-count-dot" *ngIf="guestRequests.length > 0">{{ guestRequests.length }}</span>
-      </button>
-
-      <!-- Dropdown -->
-      <div class="alerts-dropdown card" *ngIf="showRequestsDropdown">
-        <div class="dropdown-header">
-          <span class="title">Table Alerts ({{ guestRequests.length }})</span>
-        </div>
-        <div class="dropdown-body">
-          <div *ngIf="guestRequests.length === 0" class="empty-text">No active guest requests</div>
-          <div *ngFor="let req of guestRequests" class="alert-item">
-            <div>
-              <strong>Table {{ req.table_number }}</strong>
-              <div class="req-sub">{{ req.request_type }}</div>
-            </div>
-            <button class="btn btn-sm btn-primary" (click)="resolveRequest(req.id)">Resolve</button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-
     <!-- User Profile & Dropdown -->
     <div style="position: relative;">
       <div class="user-profile-pill" (click)="toggleUserDropdown()" style="cursor: pointer;" title="Account & Cafe Switcher">
