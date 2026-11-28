@@ -10,6 +10,7 @@ import { TenantService } from '../../core/services/tenant.service';
 import { SecurityService } from '../../core/services/security.service';
 import { ToastService } from '../../core/services/toast.service';
 import { QrCodeService } from '../../core/services/qr-code.service';
+import { CrmService } from '../../core/services/crm.service';
 import { MenuItem, MenuCategory } from '../../core/models/menu.model';
 import { OrderItem, Order } from '../../core/models/order.model';
 import { Table } from '../../core/models/table.model';
@@ -140,6 +141,7 @@ export class OrdersComponent implements OnInit, OnDestroy {
     public tenantService: TenantService,
     public securityService: SecurityService,
     public qrCodeService: QrCodeService,
+    private crmService: CrmService,
     private route: ActivatedRoute,
     private toast: ToastService
   ) {}
@@ -521,7 +523,7 @@ export class OrdersComponent implements OnInit, OnDestroy {
       proformaOrder = {
         id: `proforma-${Date.now()}`,
         organization_id: this.tenantService.currentOrg?.id || 'org-default',
-        branch_id: 'branch-01',
+        branch_id: this.tenantService.activeBranch?.id || 'branch-01',
         order_number: 'ESTIMATE',
         order_type: this.orderType,
         table_id: this.selectedTableId,
@@ -701,6 +703,13 @@ export class OrdersComponent implements OnInit, OnDestroy {
     // Auto print final tax invoice receipt using the updated settled order (with payment details & is_settled = true)
     const printedOrder = this.orderService.getOrderById(settledOrder.id) || settledOrder;
     this.printService.printOrderReceipt(printedOrder, this.tenantService.activeBranch, false);
+
+    // Record CRM customer visit & award loyalty points when phone is provided
+    this.crmService.recordOrderVisit(
+      settledOrder.customer_name || this.customerName,
+      settledOrder.customer_phone || this.customerPhone,
+      amount
+    );
 
     this.showPaymentModal = false;
     this.activeOrderToSettle = null;

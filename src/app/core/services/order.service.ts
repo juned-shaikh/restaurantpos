@@ -640,17 +640,25 @@ export class OrderService {
     }
 
     // Automatically route to Kitchen Display System (KDS)
+    this.dispatchOrderToKds(newOrder, stampedItems, `KOT-${newOrder.order_number}`);
+
+    return newOrder;
+  }
+
+  private dispatchOrderToKds(order: Order, items: OrderItem[], kotNumber: string, roundNote?: string): void {
+    const stationId = items.find(i => i.kitchen_station_id)?.kitchen_station_id || 'st-01';
     this.kdsService.createTicket({
-      organization_id: newOrder.organization_id,
-      branch_id: newOrder.branch_id,
-      order_id: newOrder.id,
-      order_number: newOrder.order_number,
-      kot_number: `KOT-${newOrder.order_number}`,
-      table_number: tableNumber || 'Takeaway',
-      order_type: orderType,
+      organization_id: order.organization_id,
+      branch_id: order.branch_id,
+      order_id: order.id,
+      order_number: order.order_number,
+      kitchen_station_id: stationId,
+      kot_number: kotNumber,
+      table_number: order.table_number || 'Takeaway',
+      order_type: order.order_type,
       status: 'PENDING',
-      items: stampedItems.map((it, idx) => ({
-        id: `kot-item-${idx}`,
+      items: items.map((it, idx) => ({
+        id: `kot-item-${Date.now()}-${idx}`,
         kot_ticket_id: '',
         order_item_id: it.id || `oi-${idx}`,
         menu_item_id: it.menu_item_id,
@@ -658,12 +666,10 @@ export class OrderService {
         quantity: it.quantity,
         modifiers_summary: it.modifiers?.map(m => m.name).join(', '),
         is_struck_through: false,
-        notes: it.notes,
+        notes: it.notes || roundNote,
         created_at: new Date().toISOString()
       }))
     });
-
-    return newOrder;
   }
 
   /**
@@ -727,30 +733,43 @@ export class OrderService {
     }
 
     // Route ONLY the new items to Kitchen KDS (Round N KOT!)
-    this.kdsService.createTicket({
-      organization_id: updatedOrder.organization_id,
-      branch_id: updatedOrder.branch_id,
-      order_id: updatedOrder.id,
-      order_number: updatedOrder.order_number,
-      kot_number: `KOT-${updatedOrder.order_number}-R${currentRound}`,
-      table_number: updatedOrder.table_number || 'Table',
-      order_type: updatedOrder.order_type,
-      status: 'PENDING',
-      items: trulyNewItems.map((it, idx) => ({
-        id: `kot-item-${Date.now()}-${idx}`,
-        kot_ticket_id: '',
-        order_item_id: it.id || `oi-${idx}`,
-        menu_item_id: it.menu_item_id,
-        name: it.name,
-        quantity: it.quantity,
-        modifiers_summary: it.modifiers?.map(m => m.name).join(', '),
-        is_struck_through: false,
-        notes: it.notes || `Additional Re-order (Round ${currentRound})`,
-        created_at: new Date().toISOString()
-      }))
-    });
+    this.dispatchOrderToKds(
+      updatedOrder,
+      trulyNewItems,
+      `KOT-${updatedOrder.order_number}-R${currentRound}`,
+      `Additional Re-order (Round ${currentRound})`
+    );
 
     return updatedOrder;
+  }
+
+  /**
+   * Cancels any unsettled running order on a table when cleared/vacated without payment,
+   * preventing stale items from leaking onto the next guest's bill.
+   */
+  cancelUnsettledOrderForTable(tableId: string): void {
+    const unsettled = this.activeOrders.filter(o => o.table_id === tableId && !o.is_settled);
+    if (unsettled.length === 0) return;
+
+    const cancelledIds = new Set(unsettled.map(o => o.id));
+    const updated = this.activeOrders.map(o =>
+      cancelledIds.has(o.id)
+        ? { ...o, status: 'CANCELLED' as const, is_settled: true, special_notes: (o.special_notes ? o.special_notes + ' ' : '') + '[Table Released]' }
+        : o
+    );
+    this.activeOrdersSubject.next(updated);
+    this.persistOrdersLocally();
+
+    for (const ord of unsettled) {
+      this.kdsService.cancelTicketForOrder(ord.id);
+      if (this.supabaseService.client) {
+        this.supabaseService.from('orders')
+          .update({ status: 'CANCELLED', is_settled: true, special_notes: 'Table Released' })
+          .eq('id', ord.id)
+          .then()
+          .catch();
+      }
+    }
   }
 
   /**

@@ -6,10 +6,20 @@
       <p class="page-subtitle">Unified live kitchen order tickets</p>
     </div>
 
+    <!-- Station Filter Pills -->
+    <div class="station-filter-pills">
+      <button class="station-pill" [class.active]="selectedStationId === 'ALL'" (click)="selectedStationId = 'ALL'">
+        All Stations
+      </button>
+      <button *ngFor="let st of stations" class="station-pill" [class.active]="selectedStationId === st.id" (click)="selectedStationId = st.id">
+        {{ st.name }}
+      </button>
+    </div>
+
     <!-- Unified Live Feed Status -->
     <div>
       <span class="badge badge-available" style="font-size: 12.5px; padding: 6px 14px; font-weight: 600;">
-        <i class="ri-fire-line" style="color: #16A34A; margin-right: 4px;"></i> Live Kitchen Feed ({{ tickets.length }} active)
+        <i class="ri-fire-line" style="color: #16A34A; margin-right: 4px;"></i> Live Kitchen Feed ({{ filteredTickets.length }} active)
       </span>
     </div>
   </div>
@@ -69,11 +79,48 @@
     <div class="kanban-col">
       <div class="col-header">
         <span class="col-title">Accepted</span>
-        <span class="col-count">0</span>
+        <span class="col-count">{{ acceptedTickets.length }}</span>
       </div>
 
       <div class="tickets-container">
-        <div class="empty-col">No tickets</div>
+        <div *ngIf="acceptedTickets.length === 0" class="empty-col">No tickets</div>
+
+        <div *ngFor="let t of acceptedTickets" class="kds-ticket-card" [class.urgent]="isUrgent(t)">
+          <div class="ticket-head">
+            <div>
+              <div class="ticket-id">#{{ t.order_number }}</div>
+              <div class="ticket-sub">Table {{ t.table_number }} · {{ t.kitchen_station_name || 'Kitchen' }}</div>
+            </div>
+            <span class="time-badge" [ngClass]="getTimerClass(t)">{{ t.elapsed_mins || 2 }}m</span>
+          </div>
+
+          <div class="ticket-items">
+            <div *ngFor="let item of t.items" class="ticket-item-row" (click)="toggleStrike(t.id, item.id)">
+              <span class="item-line" [class.strike]="item.is_struck_through">
+                <span class="item-qty">{{ item.quantity }}×</span>
+                <span class="item-name">{{ item.name }}</span>
+              </span>
+              <div *ngIf="item.modifiers_summary" style="font-size: 11px; color: #4F46E5; font-weight: 600; padding-left: 18px; margin-top: 2px;">
+                ↳ {{ item.modifiers_summary }}
+              </div>
+              <div *ngIf="item.notes" style="font-size: 11px; color: #DC2626; font-weight: 700; padding-left: 18px; margin-top: 2px;">
+                ★ NOTE: {{ item.notes }}
+              </div>
+            </div>
+          </div>
+
+          <div class="ticket-actions">
+            <button class="kds-action-btn primary" (click)="advanceTicket(t)">
+              Start Prep
+            </button>
+            <button class="kds-icon-btn" title="Reprint KOT" (click)="reprintKot(t)">
+              <i class="ri-printer-line"></i>
+            </button>
+            <button class="kds-icon-btn" title="Reject / Options" (click)="openRejectModal(t)">
+              <i class="ri-close-circle-line"></i>
+            </button>
+          </div>
+        </div>
       </div>
     </div>
 

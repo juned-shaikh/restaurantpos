@@ -77,6 +77,10 @@ export class KdsComponent implements OnInit, OnDestroy {
     return this.filteredTickets.filter(t => t.status === 'PENDING');
   }
 
+  get acceptedTickets(): KotTicket[] {
+    return this.filteredTickets.filter(t => t.status === 'ACCEPTED');
+  }
+
   get preparingTickets(): KotTicket[] {
     return this.filteredTickets.filter(t => t.status === 'PREPARING');
   }
@@ -118,17 +122,10 @@ export class KdsComponent implements OnInit, OnDestroy {
   confirmRejectTicket(): void {
     if (!this.ticketToReject) return;
 
-    const rejectionLog = {
-      ticketNumber: this.ticketToReject.kot_number,
-      reason: this.rejectReason,
-      rejectedBy: 'Kitchen Chef',
-      rejectedAt: new Date().toLocaleTimeString()
-    };
+    this.toast.info(`Ticket #${this.ticketToReject.kot_number} rejected (${this.rejectReason}). Order cancelled.`, 'KOT Rejected');
 
-    this.toast.info(`Ticket #${this.ticketToReject.kot_number} rejected (${rejectionLog.reason}).`, 'KOT Rejected');
-
-    // Remove from active queue
-    this.kdsService.bumpTicket(this.ticketToReject.id);
+    // Properly mark order CANCELLED in KDS & cloud database instead of SERVED
+    this.kdsService.rejectTicket(this.ticketToReject.id, this.rejectReason);
     this.showRejectModal = false;
     this.ticketToReject = null;
   }

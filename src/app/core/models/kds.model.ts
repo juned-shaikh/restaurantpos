@@ -4,7 +4,7 @@
 
 import { OrderType } from './order.model';
 
-export type KotStatus = 'PENDING' | 'PREPARING' | 'READY' | 'SERVED' | 'BUMPED';
+export type KotStatus = 'PENDING' | 'ACCEPTED' | 'PREPARING' | 'READY' | 'SERVED' | 'BUMPED' | 'CANCELLED';
 
 export interface KitchenStation {
   id: string;

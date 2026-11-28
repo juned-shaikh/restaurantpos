@@ -97,7 +97,9 @@ export class KdsService {
     const itemsToUse = kitchenItems.length > 0 ? kitchenItems : rawItems;
 
     let ticketStatus: KotStatus = 'PENDING';
-    if (order.status === 'PREPARING') ticketStatus = 'PREPARING';
+    if (order.status === 'ACCEPTED') ticketStatus = 'ACCEPTED';
+    else if (order.status === 'PREPARING') ticketStatus = 'PREPARING';
+    else if (order.status === 'READY') ticketStatus = 'READY';
     else if (order.status === 'READY') ticketStatus = 'READY';
     else if (order.status === 'SERVED' || order.status === 'SETTLED' || order.status === 'CANCELLED') ticketStatus = 'BUMPED';
 
@@ -386,6 +388,9 @@ export class KdsService {
         targetOrderId = t.order_id || t.id;
         targetItems = t.items;
         if (t.status === 'PENDING') {
+          updatedFields = { status: 'ACCEPTED' as const };
+          return { ...t, ...updatedFields };
+        } else if (t.status === 'ACCEPTED') {
           updatedFields = { status: 'PREPARING' as const, prep_started_at: new Date().toISOString() };
           return { ...t, ...updatedFields };
         } else if (t.status === 'PREPARING') {
@@ -404,7 +409,11 @@ export class KdsService {
 
     if (Object.keys(updatedFields).length > 0) {
       this.updateTicketInSupabase(ticketId, updatedFields);
-      const dbStatus = updatedFields.status === 'READY' ? 'READY' : (updatedFields.status === 'PREPARING' ? 'PREPARING' : 'SERVED');
+      const dbStatus =
+        updatedFields.status === 'READY' ? 'READY'
+        : updatedFields.status === 'PREPARING' ? 'PREPARING'
+        : updatedFields.status === 'ACCEPTED' ? 'IN_KITCHEN'
+        : 'SERVED';
       this.updateOrderInSupabaseKitchen(targetOrderId, dbStatus);
     }
   }
@@ -420,6 +429,37 @@ export class KdsService {
 
     this.updateTicketInSupabase(ticketId, { status: 'BUMPED', bumped_at: new Date().toISOString() });
     this.updateOrderInSupabaseKitchen(targetOrderId, 'SERVED');
+  }
+
+  /**
+   * Properly rejects a kitchen ticket (marks order CANCELLED instead of SERVED)
+   */
+  rejectTicket(ticketId: string, reason: string): void {
+    const ticket = this.tickets.find(t => t.id === ticketId || t.order_id === ticketId);
+    const targetOrderId = ticket?.order_id || ticketId;
+
+    this.ticketsSubject.next(this.tickets.filter(t => t.id !== ticketId && t.order_id !== targetOrderId));
+    this.persistTicketsLocally();
+
+    this.updateTicketInSupabase(ticketId, { status: 'CANCELLED', bumped_at: new Date().toISOString() });
+    if (this.supabaseService.client) {
+      this.supabaseService.from('orders')
+        .update({ status: 'CANCELLED', special_notes: `KOT Rejected: ${reason}` })
+        .eq('id', targetOrderId)
+        .then()
+        .catch();
+    }
+  }
+
+  /**
+   * Removes active KDS ticket when an unsettled table order is cleared/cancelled
+   */
+  cancelTicketForOrder(orderId: string): void {
+    const hasTicket = this.tickets.some(t => t.order_id === orderId || t.id === orderId);
+    if (!hasTicket) return;
+    this.ticketsSubject.next(this.tickets.filter(t => t.order_id !== orderId && t.id !== orderId));
+    this.persistTicketsLocally();
+    this.updateTicketInSupabase(orderId, { status: 'CANCELLED', bumped_at: new Date().toISOString() });
   }
 
   getStationPerformanceMetrics(): KdsPerformanceMetric[] {

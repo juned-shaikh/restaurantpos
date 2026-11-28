@@ -7,7 +7,7 @@ import { TenantService } from '../../core/services/tenant.service';
 import { ToastService } from '../../core/services/toast.service';
 import { AuthService } from '../../core/services/auth.service';
 import { MenuItem, MenuCategory } from '../../core/models/menu.model';
-import { OrderItem } from '../../core/models/order.model';
+import { OrderItem, Order } from '../../core/models/order.model';
 import { Table } from '../../core/models/table.model';
 
 export type LangCode = 'EN' | 'HI';
@@ -23,6 +23,8 @@ export class QrOrderComponent implements OnInit {
   tables: Table[] = [];
   currentTable: Table | null = null;
   selectedTableId: string = '';
+  activeTableOrder: Order | null = null;
+  private qrTokenParam: string = '';
 
   get tableOptions(): { label: string; value: string; icon: string }[] {
     return this.tables.map(tbl => ({
@@ -36,6 +38,7 @@ export class QrOrderComponent implements OnInit {
   selectedCatId: string = 'ALL';
   guestName: string = '';
   guestPhone: string = '';
+  guestNotes: string = '';
   isSubmitting: boolean = false;
   private lastOrderTimestamp: number = 0;
 
@@ -45,18 +48,46 @@ export class QrOrderComponent implements OnInit {
     EN: {
       callWaiter: 'Call Waiter',
       requestBill: 'Request Bill',
-      yourOrder: 'Your Cart',
-      placeOrder: 'Place Kitchen Order',
+      yourOrder: 'Your Order',
+      placeOrder: 'Send Order to Kitchen',
+      sendingOrder: 'Sending to Kitchen...',
       emptyCart: 'Your cart is empty',
-      tableMenu: 'Guest Table Menu'
+      tableMenu: 'Guest Table Menu',
+      allItems: 'All Items',
+      viewOrder: 'View Order',
+      toPayOnBill: 'To Pay on Bill:',
+      namePlaceholder: 'Your Name (Optional)',
+      phonePlaceholder: 'Mobile Number (Optional)',
+      notesPlaceholder: 'Cooking Note (e.g. Less spicy, No onion)',
+      orderSentTitle: 'Order Sent to Kitchen!',
+      orderSentMsg: 'Our chefs have received your order on the Kitchen Display and are preparing your fresh food right away.',
+      orderMore: 'Order More Dishes',
+      runningBill: 'Running Table Bill',
+      statusInKitchen: 'Sent to Kitchen',
+      statusPreparing: 'Chef Preparing',
+      statusReady: 'Ready to Serve'
     },
     HI: {
       callWaiter: 'वेटर को बुलाएं',
       requestBill: 'बिल मंगाएं',
       yourOrder: 'आपका ऑर्डर',
       placeOrder: 'किचन में ऑर्डर भेजें',
+      sendingOrder: 'किचन में भेजा जा रहा है...',
       emptyCart: 'आपकी कार्ट खाली है',
-      tableMenu: 'टेबल मेन्यू'
+      tableMenu: 'टेबल मेन्यू',
+      allItems: 'सभी व्यंजन',
+      viewOrder: 'ऑर्डर देखें',
+      toPayOnBill: 'कुल बिल राशि:',
+      namePlaceholder: 'आपका नाम (वैकल्पिक)',
+      phonePlaceholder: 'मोबाइल नंबर (वैकल्पिक)',
+      notesPlaceholder: 'खास निर्देश (जैसे कम तीखा, बिना प्याज़)',
+      orderSentTitle: 'ऑर्डर किचन में भेज दिया गया!',
+      orderSentMsg: 'हमारे शेफ को आपका ऑर्डर मिल गया है और ताज़ा खाना तैयार किया जा रहा है।',
+      orderMore: 'और व्यंजन ऑर्डर करें',
+      runningBill: 'टेबल का कुल बिल',
+      statusInKitchen: 'किचन में भेजा गया',
+      statusPreparing: 'खाना बन रहा है',
+      statusReady: 'परोसने के लिए तैयार'
     }
   };
 
@@ -93,11 +124,12 @@ export class QrOrderComponent implements OnInit {
         }
       }
       const tableParam = params['tableId'] || params['table'];
-      if (tableParam) {
+      this.qrTokenParam = params['token'] || params['qrToken'] || '';
+      if (this.qrTokenParam || tableParam) {
         this.isDirectScan = true;
-        this.selectedTableId = tableParam;
+        if (tableParam) this.selectedTableId = tableParam;
         if (this.tables.length > 0) {
-          this.currentTable = this.tables.find(t => t.id === tableParam || t.table_number === tableParam) || this.tables[0];
+          this.resolveCurrentTable();
         }
       }
     });
@@ -106,15 +138,49 @@ export class QrOrderComponent implements OnInit {
     this.menuService.items$.subscribe(i => this.items = i.filter(item => item.is_available));
     this.tableService.tables$.subscribe(t => {
       this.tables = t;
-      if (this.selectedTableId) {
-        this.currentTable = t.find(item => item.id === this.selectedTableId || item.table_number === this.selectedTableId) || t[0] || null;
-      } else {
-        this.currentTable = t[0] || null;
-        if (this.currentTable) {
-          this.selectedTableId = this.currentTable.id;
-        }
-      }
+      this.resolveCurrentTable();
+      this.refreshActiveTableOrder();
     });
+
+    this.orderService.activeOrders$.subscribe(() => {
+      this.refreshActiveTableOrder();
+    });
+  }
+
+  private resolveCurrentTable(): void {
+    if (this.qrTokenParam) {
+      const byToken = this.tableService.getTableByQrToken(this.qrTokenParam);
+      if (byToken) {
+        this.currentTable = byToken;
+        this.selectedTableId = byToken.id;
+        return;
+      }
+    }
+    if (this.selectedTableId) {
+      this.currentTable = this.tables.find(item => item.id === this.selectedTableId || item.table_number === this.selectedTableId) || this.tables[0] || null;
+    } else {
+      this.currentTable = this.tables[0] || null;
+      if (this.currentTable) {
+        this.selectedTableId = this.currentTable.id;
+      }
+    }
+  }
+
+  private refreshActiveTableOrder(): void {
+    if (!this.currentTable) {
+      this.activeTableOrder = null;
+      return;
+    }
+    this.activeTableOrder = this.orderService.getOrderByTableId(this.currentTable.id) || null;
+  }
+
+  get activeOrderStatusLabel(): string {
+    if (!this.activeTableOrder) return '';
+    switch (this.activeTableOrder.status) {
+      case 'PREPARING': return this.t.statusPreparing;
+      case 'READY': return this.t.statusReady;
+      default: return this.t.statusInKitchen;
+    }
   }
 
   get t() {
@@ -229,20 +295,27 @@ export class QrOrderComponent implements OnInit {
     }
 
     this.isSubmitting = true;
+    const cleanNote = this.guestNotes?.trim();
+    const itemsWithNotes: OrderItem[] = cleanNote
+      ? this.guestCart.map((it, idx) => idx === 0 ? { ...it, notes: cleanNote } : it)
+      : this.guestCart;
+
     try {
       await this.orderService.createOrder(
         this.currentTable.id,
         this.currentTable.table_number,
         'QR_ORDER',
-        this.guestCart,
+        itemsWithNotes,
         this.guestName?.trim() || 'Self-Order Guest',
         this.guestPhone?.trim() || ''
       );
 
       this.lastOrderTimestamp = Date.now();
       this.guestCart = [];
+      this.guestNotes = '';
       this.showCartReviewDrawer = false;
       this.orderPlacedSuccess = true;
+      this.refreshActiveTableOrder();
       this.toast.success(`Thank you! Your order has been placed directly with the kitchen for Table ${this.currentTable.table_number}.`, 'Order Placed');
     } finally {
       this.isSubmitting = false;

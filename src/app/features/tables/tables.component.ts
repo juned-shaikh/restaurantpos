@@ -8,8 +8,10 @@ import { TenantService } from '../../core/services/tenant.service';
 import { TaxCalculatorService } from '../../core/services/tax-calculator.service';
 import { ToastService } from '../../core/services/toast.service';
 import { QrCodeService } from '../../core/services/qr-code.service';
+import { AuthService } from '../../core/services/auth.service';
+import { CrmService } from '../../core/services/crm.service';
 import { Table, TableShape, Floor } from '../../core/models/table.model';
-import { Order } from '../../core/models/order.model';
+import { Order, GuestRequest } from '../../core/models/order.model';
 
 @Component({
   selector: 'app-tables',
@@ -19,6 +21,7 @@ import { Order } from '../../core/models/order.model';
 export class TablesComponent implements OnInit, OnDestroy {
   floors: Floor[] = [];
   tables: Table[] = [];
+  guestRequests: GuestRequest[] = [];
   private subs = new Subscription();
 
   selectedFloorId: string = '';
@@ -65,11 +68,18 @@ export class TablesComponent implements OnInit, OnDestroy {
     public tenantService: TenantService,
     public taxCalculator: TaxCalculatorService,
     public qrCodeService: QrCodeService,
+    public authService: AuthService,
+    private crmService: CrmService,
     private router: Router,
     private toast: ToastService
   ) {}
 
   ngOnInit(): void {
+    this.subs.add(
+      this.orderService.guestRequests$.subscribe(reqs => {
+        this.guestRequests = reqs;
+      })
+    );
     this.subs.add(
       this.tableService.floors$.subscribe(f => {
         this.floors = f;
@@ -187,10 +197,13 @@ export class TablesComponent implements OnInit, OnDestroy {
   confirmTableSettlement(): void {
     if (!this.tableSettlingOrder || !this.selectedTable) return;
     const order = this.tableSettlingOrder;
+    if (order.is_settled) return;
     const mode = this.tableSettleMode;
 
     this.orderService.settleOrder(order.id, mode, order.total_amount);
-    this.printService.printOrderReceipt(order, this.tenantService.activeBranch, false);
+    const settledOrder = this.orderService.getOrderById(order.id) || order;
+    this.printService.printOrderReceipt(settledOrder, this.tenantService.activeBranch, false);
+    this.crmService.recordOrderVisit(order.customer_name || '', order.customer_phone || '', order.total_amount);
 
     this.toast.success(`Payment of ₹${order.total_amount} settled via ${mode} for Table ${this.selectedTable.table_number}! Table is now available.`, 'Table Settled');
     this.showTableSettleModal = false;
@@ -203,7 +216,14 @@ export class TablesComponent implements OnInit, OnDestroy {
   }
 
   freeTable(table: Table): void {
-    this.tableService.updateTableStatus(table.id, 'AVAILABLE');
+    // Cancel any unsettled running order on this table so next guests never inherit an old unpaid bill
+    this.orderService.cancelUnsettledOrderForTable(table.id);
+    this.tableService.updateTableStatus(table.id, 'AVAILABLE', 0);
+  }
+
+  resolveGuestRequest(id: string): void {
+    this.orderService.resolveGuestRequest(id);
+    this.toast.info('Guest request marked resolved.', 'Done');
   }
 
   openTransferModal(table: Table): void {
@@ -257,7 +277,8 @@ export class TablesComponent implements OnInit, OnDestroy {
     if (!table) return '';
     const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:4200';
     const orgId = this.tenantService.currentOrg?.id || '';
-    return `${origin}/qr-order?orgId=${orgId}&tableId=${table.id}&table=${encodeURIComponent(table.table_number)}`;
+    const tokenParam = table.qr_token ? `&token=${encodeURIComponent(table.qr_token)}` : '';
+    return `${origin}/qr-order?orgId=${orgId}&tableId=${table.id}&table=${encodeURIComponent(table.table_number)}${tokenParam}`;
   }
 
   getTableQrImageUrl(table: Table | null): string {

@@ -39,6 +39,15 @@
         </button>
       </div>
 
+      <!-- Live Waiter / Guest Service Alerts Strip -->
+      <div *ngIf="guestRequests.length > 0" style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px;">
+        <div *ngFor="let req of guestRequests" style="display: flex; align-items: center; gap: 10px; background: #FFF7ED; border: 1px solid #FDBA74; color: #9A3412; border-radius: 10px; padding: 6px 10px; font-size: 12.5px; font-weight: 600;">
+          <i class="ri-notification-3-fill" style="color: #EA580C;"></i>
+          <span>Table {{ req.table_number }} · {{ req.request_type === 'REQUEST_BILL' ? 'Bill Requested' : 'Waiter Called' }}</span>
+          <button class="btn btn-xs btn-primary" style="padding: 3px 8px; font-size: 11px;" (click)="resolveGuestRequest(req.id)">Done</button>
+        </div>
+      </div>
+
       <!-- 2D Interactive Table Canvas -->
       <div class="canvas-stage">
         <div *ngIf="filteredTables.length === 0" class="empty-canvas-notice">
@@ -202,9 +211,10 @@
             <i class="ri-qr-code-line"></i> View QR Code / Tent Card
           </button>
 
-          <div class="dock-dropdown-divider"></div>
+          <div class="dock-dropdown-divider" *ngIf="authService.isManager"></div>
 
           <button
+            *ngIf="authService.isManager"
             class="dock-dropdown-item text-danger"
             (click)="deleteTable(selectedTable); showMoreTableActions = false"
           >

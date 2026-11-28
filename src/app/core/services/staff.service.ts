@@ -308,7 +308,20 @@ export class StaffService {
       }
     }
 
-    const assignedPin = staff.manager_pin || staff.pin || String(Math.floor(1000 + Math.random() * 9000));
+    const requestedPin = (staff.manager_pin || staff.pin || '').trim();
+    if (requestedPin) {
+      const dupPinStaff = this.staffMembersSubject.value.find(
+        s => s.is_active !== false && ((s.pin && s.pin === requestedPin) || (s.manager_pin && s.manager_pin === requestedPin))
+      );
+      if (dupPinStaff) {
+        return { success: false, message: `PIN ${requestedPin} is already assigned to ${dupPinStaff.full_name}. Please choose a unique 4-digit PIN.` };
+      }
+    }
+
+    let assignedPin = requestedPin || String(Math.floor(1000 + Math.random() * 9000));
+    while (!requestedPin && this.staffMembersSubject.value.some(s => s.pin === assignedPin || s.manager_pin === assignedPin)) {
+      assignedPin = String(Math.floor(1000 + Math.random() * 9000));
+    }
     const baseSalary = Number(staff.monthly_salary) || (staff.hourly_rate ? staff.hourly_rate * 8 * 26 : 16000);
     const validEmail = staff.email && staff.email.trim() ? staff.email.trim() : `${cleanPhone}@pos.local`;
     const targetOrgId = staff.organization_id || this.currentOrgId;

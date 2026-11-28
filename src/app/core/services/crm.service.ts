@@ -236,6 +236,50 @@ export class CrmService {
     return newCust;
   }
 
+  /**
+   * Automatically records a customer visit & awards loyalty points when a POS bill is settled
+   */
+  recordOrderVisit(customerName: string, customerPhone: string, orderAmount: number): void {
+    const cleanPhone = (customerPhone || '').replace(/\D/g, '');
+    if (cleanPhone.length < 8) return;
+
+    const pointsEarned = Math.max(0, Math.floor((Number(orderAmount) || 0) / 20));
+    const nowIso = new Date().toISOString();
+    const existing = this.getCustomerByPhone(cleanPhone);
+
+    if (existing) {
+      const updatedCustomer: Customer = {
+        ...existing,
+        full_name: customerName?.trim() || existing.full_name,
+        total_spent: Number(((existing.total_spent || 0) + orderAmount).toFixed(2)),
+        visit_count: (existing.visit_count || 0) + 1,
+        loyalty_points: (existing.loyalty_points || 0) + pointsEarned,
+        last_visit_at: nowIso
+      };
+      this.customersSubject.next(this.customers.map(c => c.id === existing.id ? updatedCustomer : c));
+      this.persistCustomersLocally();
+      this.saveCustomerToSupabase(updatedCustomer);
+    } else {
+      const displayName = customerName?.trim() || `Guest ${cleanPhone.slice(-4)}`;
+      const newCust: Customer = {
+        id: `cust-${Date.now()}`,
+        organization_id: this.currentOrgId,
+        full_name: displayName,
+        phone: cleanPhone,
+        total_spent: Number((orderAmount || 0).toFixed(2)),
+        visit_count: 1,
+        loyalty_points: 50 + pointsEarned,
+        membership_tier: 'BRONZE',
+        referral_code: displayName.replace(/[^a-zA-Z0-9]/g, '').padEnd(4, 'X').substring(0, 4).toUpperCase() + Math.floor(1000 + Math.random() * 9000),
+        last_visit_at: nowIso,
+        created_at: nowIso
+      };
+      this.customersSubject.next([...this.customers, newCust]);
+      this.persistCustomersLocally();
+      this.saveCustomerToSupabase(newCust);
+    }
+  }
+
   submitFeedback(fb: Omit<CustomerFeedback, 'id' | 'created_at' | 'organization_id' | 'branch_id'>): void {
     const newFb: CustomerFeedback = {
       ...fb,

@@ -7,6 +7,8 @@ import { TenantService } from '../../core/services/tenant.service';
 import { TaxCalculatorService } from '../../core/services/tax-calculator.service';
 import { ToastService } from '../../core/services/toast.service';
 import { QrCodeService } from '../../core/services/qr-code.service';
+import { AuthService } from '../../core/services/auth.service';
+import { CrmService } from '../../core/services/crm.service';
 import { Router } from '@angular/router';
 import { of, BehaviorSubject } from 'rxjs';
 import { Table } from '../../core/models/table.model';
@@ -85,7 +87,11 @@ describe('TablesComponent (Visual Floor & Contextual Quick-Action Dock)', () => 
         }
         return undefined;
       }),
-      settleOrder: jasmine.createSpy('settleOrder')
+      settleOrder: jasmine.createSpy('settleOrder'),
+      getOrderById: jasmine.createSpy('getOrderById').and.returnValue(undefined),
+      cancelUnsettledOrderForTable: jasmine.createSpy('cancelUnsettledOrderForTable'),
+      resolveGuestRequest: jasmine.createSpy('resolveGuestRequest'),
+      guestRequests$: of([])
     };
 
     mockPrintService = {
@@ -128,6 +134,8 @@ describe('TablesComponent (Visual Floor & Contextual Quick-Action Dock)', () => 
         { provide: TaxCalculatorService, useValue: mockTaxCalculator },
         { provide: ToastService, useValue: mockToastService },
         { provide: QrCodeService, useValue: mockQrCodeService },
+        { provide: AuthService, useValue: { isManager: true, isAuthenticated: true } },
+        { provide: CrmService, useValue: { recordOrderVisit: jasmine.createSpy('recordOrderVisit') } },
         { provide: Router, useValue: mockRouter }
       ]
     }).compileComponents();
