@@ -611,6 +611,12 @@ export class OrdersComponent implements OnInit, OnDestroy {
         this.discountPct
       );
 
+      // ✅ FIX: Mark the table OCCUPIED only NOW — when the first real KOT is dispatched.
+      // This prevents phantom OCCUPIED status when a user opens POS and backs away without ordering.
+      if (this.orderType === 'DINE_IN' && this.selectedTableId && table?.status === 'AVAILABLE') {
+        this.tableService.updateTableStatus(this.selectedTableId, 'OCCUPIED');
+      }
+
       this.toast.success(`KOT dispatched to Kitchen for ${itemsToSend.length} new dish(es) on Table ${table?.table_number || ''}!`, 'KOT Sent');
       this.onTableSelect();
     } finally {

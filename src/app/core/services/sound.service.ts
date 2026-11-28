@@ -83,6 +83,38 @@ export class SoundService {
   }
 
   /**
+   * ✅ Distinctive 3-tone ascending chime to alert the waiter that an order is READY for service.
+   * Different from KOT chime (single) and call-waiter (ascending triplet) so staff can distinguish.
+   */
+  playOrderReadyAlert(): void {
+    try {
+      const ctx = this.getAudioContext();
+      if (!ctx) return;
+
+      const now = ctx.currentTime;
+      // Three ascending tones: G4 → C5 → E5 (friendly "order up!" signal)
+      [392, 523.25, 659.25].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + i * 0.18);
+
+        gain.gain.setValueAtTime(0.28, now + i * 0.18);
+        gain.gain.exponentialRampToValueAtTime(0.01, now + i * 0.18 + 0.25);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+
+        osc.start(now + i * 0.18);
+        osc.stop(now + i * 0.18 + 0.25);
+      });
+    } catch {
+      // Audio autoplay policy guard
+    }
+  }
+
+  /**
    * Positive bell when bill is settled / payment received
    */
   playPaymentSuccess(): void {

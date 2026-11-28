@@ -15,7 +15,8 @@ describe('KdsService (Kitchen Display Operations Engine)', () => {
     mockSoundService = {
       playSuccessChime: jasmine.createSpy('playSuccessChime'),
       playKotDing: jasmine.createSpy('playKotDing'),
-      playNewKotChime: jasmine.createSpy('playNewKotChime')
+      playNewKotChime: jasmine.createSpy('playNewKotChime'),
+      playOrderReadyAlert: jasmine.createSpy('playOrderReadyAlert')  // ✅ new alert for waiter notification
     };
 
     mockSupabaseService = {
@@ -116,6 +117,8 @@ describe('KdsService (Kitchen Display Operations Engine)', () => {
     service.advanceTicketStatus('ord-101'); // PREPARING
     service.advanceTicketStatus('ord-101'); // READY
     expect(service.tickets[0].status).toBe('READY');
+    // ✅ Verify waiter alert fires when order becomes READY
+    expect(mockSoundService.playOrderReadyAlert).toHaveBeenCalled();
     service.advanceTicketStatus('ord-101'); // SERVED
     expect(service.tickets[0].status).toBe('SERVED');
 

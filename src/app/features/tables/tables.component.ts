@@ -134,15 +134,23 @@ export class TablesComponent implements OnInit, OnDestroy {
     if (!table) return 0;
     const order = this.getTableOrder(table);
     if (order) return order.total_amount;
-    return table.current_bill_amount || table.active_bill_amount || 0;
+    // ✅ FIX: Only fall back to persisted bill amount when the table is genuinely
+    // OCCUPIED or BILL_REQUESTED (i.e. a real order exists). Never show a stale
+    // ₹ amount for an AVAILABLE table — this caused phantom "Running Bill ₹263"
+    // to appear after navigating back from POS without placing any order.
+    if (table.status === 'OCCUPIED' || table.status === 'BILL_REQUESTED') {
+      return table.current_bill_amount || table.active_bill_amount || 0;
+    }
+    return 0;
   }
 
   takeOrderForTable(table: Table): void {
     const tableId = table.id;
-    // Auto-occupy available table when order taking is initiated
-    if (table.status === 'AVAILABLE') {
-      this.tableService.updateTableStatus(table.id, 'OCCUPIED');
-    }
+    // ✅ FIX: Do NOT pre-occupy the table here.
+    // The table should only become OCCUPIED when a real KOT/order is actually created
+    // in orders.component.ts → sendToKitchen() → orderService.createOrder().
+    // Pre-occupying here caused the table to show OCCUPIED even when the user
+    // navigated back from POS without placing any order items.
     this.selectedTable = null;
     this.showMoreTableActions = false;
     this.router.navigate(['/orders'], { queryParams: { tableId } });

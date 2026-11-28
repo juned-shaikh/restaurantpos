@@ -197,11 +197,12 @@ describe('TablesComponent (Visual Floor & Contextual Quick-Action Dock)', () => 
       expect(dock?.textContent).toContain('Take Order & Occupy');
     });
 
-    it('should 1-tap auto-occupy and navigate to /orders when taking order on AVAILABLE table', () => {
+    it('should navigate to /orders WITHOUT pre-occupying the table when taking order on AVAILABLE table', () => {
       component.selectTable(mockAvailableTable);
       component.takeOrderForTable(mockAvailableTable);
 
-      expect(mockTableService.updateTableStatus).toHaveBeenCalledWith('tbl-01', 'OCCUPIED');
+      // ✅ FIX: table must NOT be marked OCCUPIED here — occupation happens only when first KOT is dispatched
+      expect(mockTableService.updateTableStatus).not.toHaveBeenCalled();
       expect(mockRouter.navigate).toHaveBeenCalledWith(['/orders'], { queryParams: { tableId: 'tbl-01' } });
       expect(component.selectedTable).toBeNull();
     });
@@ -260,7 +261,8 @@ describe('TablesComponent (Visual Floor & Contextual Quick-Action Dock)', () => 
     it('should navigate to billing on goToBilling and compute bill fallbacks safely', () => {
       expect(component.getTableOrder(null)).toBeUndefined();
       expect(component.getTableBillAmount(null)).toBe(0);
-      expect(component.getTableBillAmount({ ...mockAvailableTable, active_bill_amount: 450 } as any)).toBe(450);
+      // ✅ FIX: AVAILABLE table must return 0 even if active_bill_amount is set (no phantom bill)
+      expect(component.getTableBillAmount({ ...mockAvailableTable, active_bill_amount: 450 } as any)).toBe(0);
 
       component.selectTable(mockOccupiedTable);
       component.goToBilling(mockOccupiedTable);

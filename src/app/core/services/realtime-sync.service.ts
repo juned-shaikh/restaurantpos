@@ -38,6 +38,13 @@ export class RealtimeSyncService {
           console.log('⚡ [Realtime] New KOT Order received in kitchen:', payload.new.order_number);
           this.soundService.playNewKotChime();
         }
+
+        // ✅ FIX: Alert waiter on all terminals when any order status changes to READY
+        if (payload.eventType === 'UPDATE' && payload.new?.status === 'READY') {
+          const tableNo = payload.new?.table_number || payload.new?.table_id || '';
+          console.log(`🔔 [Realtime] Order ${payload.new?.order_number} is READY for Table ${tableNo} — alerting waiter.`);
+          this.soundService.playOrderReadyAlert();
+        }
       },
       `branch_id=eq.${branchId}`
     );

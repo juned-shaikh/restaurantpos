@@ -44,8 +44,11 @@ describe('SoundService (Web Audio API Chimes & Autoplay Guards)', () => {
     service.playCallWaiterAlert();
     expect(oscMock.start).toHaveBeenCalledTimes(4); // +3 tones
 
+    service.playOrderReadyAlert();
+    expect(oscMock.start).toHaveBeenCalledTimes(7); // +3 tones (G4, C5, E5 order-ready chime)
+
     service.playPaymentSuccess();
-    expect(oscMock.start).toHaveBeenCalledTimes(5);
+    expect(oscMock.start).toHaveBeenCalledTimes(8);
   });
 
   it('should fail silently without throwing when AudioContext is unavailable or throws', () => {
@@ -59,6 +62,7 @@ describe('SoundService (Web Audio API Chimes & Autoplay Guards)', () => {
     expect(() => service.playNewKotChime()).not.toThrow();
     expect(() => service.playCallWaiterAlert()).not.toThrow();
     expect(() => service.playPaymentSuccess()).not.toThrow();
+    expect(() => service.playOrderReadyAlert()).not.toThrow();
 
     // Throwing AudioContext
     (service as any).audioCtx = {
@@ -68,6 +72,7 @@ describe('SoundService (Web Audio API Chimes & Autoplay Guards)', () => {
     expect(() => service.playNewKotChime()).not.toThrow();
     expect(() => service.playCallWaiterAlert()).not.toThrow();
     expect(() => service.playPaymentSuccess()).not.toThrow();
+    expect(() => service.playOrderReadyAlert()).not.toThrow();
 
     (window as any).AudioContext = origAudioCtx;
     (window as any).webkitAudioContext = origWebkitCtx;

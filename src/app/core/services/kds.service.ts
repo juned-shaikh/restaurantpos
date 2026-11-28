@@ -97,9 +97,11 @@ export class KdsService {
     const itemsToUse = kitchenItems.length > 0 ? kitchenItems : rawItems;
 
     let ticketStatus: KotStatus = 'PENDING';
-    if (order.status === 'ACCEPTED') ticketStatus = 'ACCEPTED';
+    // ✅ FIX: 'IN_KITCHEN' is the DB representation of 'ACCEPTED' (Supabase doesn't store 'ACCEPTED').
+    // Without this mapping, Supabase real-time UPDATE for IN_KITCHEN fell through to 'PENDING',
+    // causing the ticket to snap back to the "New" column immediately after accepting.
+    if (order.status === 'IN_KITCHEN' || order.status === 'ACCEPTED') ticketStatus = 'ACCEPTED';
     else if (order.status === 'PREPARING') ticketStatus = 'PREPARING';
-    else if (order.status === 'READY') ticketStatus = 'READY';
     else if (order.status === 'READY') ticketStatus = 'READY';
     else if (order.status === 'SERVED' || order.status === 'SETTLED' || order.status === 'CANCELLED') ticketStatus = 'BUMPED';
 
@@ -135,11 +137,12 @@ export class KdsService {
 
     try {
       // 1. Fetch active kitchen orders directly from Supabase 'orders' table
+      // ✅ FIX: Include 'OPEN' and 'IN_KITCHEN' (which maps to ACCEPTED in KDS) in the fetch
       const { data: ordersData, error: ordersErr } = await this.supabaseService
         .from('orders')
         .select('*')
         .eq('organization_id', orgId)
-        .in('status', ['IN_KITCHEN', 'PREPARING', 'READY'])
+        .in('status', ['OPEN', 'IN_KITCHEN', 'PREPARING', 'READY'])
         .order('created_at', { ascending: false });
 
       if (!ordersErr && ordersData) {
@@ -212,11 +215,22 @@ export class KdsService {
             // Remove bumped / served / settled order from kitchen Kanban
             this.ticketsSubject.next(this.ticketsSubject.value.filter(t => t.id !== order.id && t.order_id !== order.id));
             this.persistTicketsLocally();
-          } else if (['IN_KITCHEN', 'PREPARING', 'READY'].includes(order.status)) {
+          } else if (['IN_KITCHEN', 'PREPARING', 'READY', 'ACCEPTED'].includes(order.status)) {
             const updatedTicket = this.mapOrderToKotTicket(order);
-            const exists = this.ticketsSubject.value.some(t => t.id === order.id || t.order_id === order.id);
-            if (exists) {
-              this.ticketsSubject.next(this.ticketsSubject.value.map(t => (t.id === order.id || t.order_id === order.id) ? updatedTicket : t));
+            const existingIdx = this.ticketsSubject.value.findIndex(t => t.id === order.id || t.order_id === order.id);
+            if (existingIdx >= 0) {
+              const existingTicket = this.ticketsSubject.value[existingIdx];
+              // ✅ FIX: Preserve the local KDS status when it's already more advanced than the DB round-trip.
+              // The DB only stores coarse statuses (IN_KITCHEN / PREPARING / READY); local KDS tracks finer
+              // granularity (ACCEPTED). Never let a DB echo downgrade a ticket that is already further along.
+              const statusRank: Record<string, number> = { PENDING: 0, ACCEPTED: 1, PREPARING: 2, READY: 3, SERVED: 4, BUMPED: 5 };
+              const localRank = statusRank[existingTicket.status] ?? 0;
+              const incomingRank = statusRank[updatedTicket.status] ?? 0;
+              const mergedStatus = localRank >= incomingRank ? existingTicket.status : updatedTicket.status;
+              const merged = { ...updatedTicket, status: mergedStatus };
+              const arr = [...this.ticketsSubject.value];
+              arr[existingIdx] = merged;
+              this.ticketsSubject.next(arr);
             } else {
               this.ticketsSubject.next([updatedTicket, ...this.ticketsSubject.value]);
               this.soundService.playNewKotChime();
@@ -417,7 +431,14 @@ export class KdsService {
         : updatedFields.status === 'PREPARING' ? 'PREPARING'
         : updatedFields.status === 'ACCEPTED' ? 'IN_KITCHEN'
         : 'SERVED';
-      this.updateOrderInSupabaseKitchen(targetOrderId, dbStatus);
+      this.updateOrderInSupabaseKitchen(targetOrderId, dbStatus, targetItems);
+
+      // ✅ FIX: Alert the waiter with a distinct sound when order is marked READY.
+      // Previously no notification was fired at this transition point.
+      if (updatedFields.status === 'READY') {
+        this.soundService.playOrderReadyAlert();
+        console.log(`🔔 [KDS] Order ${targetOrderId} is READY — waiter alert fired.`);
+      }
     }
   }
 
