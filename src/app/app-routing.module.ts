@@ -13,7 +13,6 @@ import { QrOrderComponent } from './features/qr-order/qr-order.component';
 import { AnalyticsComponent } from './features/analytics/analytics.component';
 import { AdminComponent } from './features/admin/admin.component';
 import { SuperAdminComponent } from './features/super-admin/super-admin.component';
-import { CustomerDisplayComponent } from './features/customer-display/customer-display.component';
 import { ProcurementComponent } from './features/procurement/procurement.component';
 import { LoginComponent } from './features/login/login.component';
 import { RoleGuard } from './core/guards/role.guard';
@@ -84,10 +83,6 @@ const routes: Routes = [
   {
     path: 'qr-order',
     component: QrOrderComponent
-  },
-  {
-    path: 'customer-display',
-    component: CustomerDisplayComponent
   },
   {
     path: 'super-admin',

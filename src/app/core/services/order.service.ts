@@ -66,6 +66,19 @@ export class OrderService {
         this.updateOrderTable(req.orderId, req.toTableId, toTable?.table_number || 'Table');
       }
     });
+
+    // Reconcile if TableService finishes async cloud load after OrderService with stale AVAILABLE status
+    this.tableService.tables$?.subscribe(tables => {
+      const todayStr = getLocalDateString();
+      for (const tbl of tables) {
+        if (tbl.status === 'AVAILABLE') {
+          const activeToday = this.getOrderByTableId(tbl.id);
+          if (activeToday && toLocalDateString(activeToday.created_at) === todayStr) {
+            this.tableService.syncTableLocally?.(tbl.id, 'OCCUPIED', activeToday.total_amount, activeToday.id);
+          }
+        }
+      }
+    });
   }
 
   updateOrderTable(orderId: string, toTableId: string, toTableNumber: string): void {
@@ -161,9 +174,31 @@ export class OrderService {
           return;
         }
         const cloudIds = new Set(normalized.map(o => o.id));
-        const unsyncedLocal = this.activeOrders.filter(o => !cloudIds.has(o.id) && o.special_notes?.includes('[SAVED OFFLINE]'));
-        this.activeOrdersSubject.next([...unsyncedLocal, ...normalized]);
+        const queuedForOrg = (this.offlineSync.getQueuedOrders?.() || []).filter(
+          o => (!o.organization_id || o.organization_id === orgId) && !cloudIds.has(o.id)
+        );
+        const queuedIds = new Set(queuedForOrg.map(o => o.id));
+        const unsyncedLocal = this.activeOrders.filter(
+          o => !cloudIds.has(o.id) && !queuedIds.has(o.id) && o.special_notes?.includes('[SAVED OFFLINE]')
+        );
+        const mergedOrders = [...queuedForOrg, ...unsyncedLocal, ...normalized];
+        this.activeOrdersSubject.next(mergedOrders);
         this.persistOrdersLocally();
+
+        // Reconcile today's active unsettled table orders with TableService so occupied
+        // tables & running bills remain intact after page refresh even if a table row update lagged.
+        const todayStr = getLocalDateString();
+        for (const ord of mergedOrders) {
+          if (
+            ord.table_id &&
+            !ord.is_settled &&
+            ord.status !== 'SETTLED' &&
+            ord.status !== 'CANCELLED' &&
+            toLocalDateString(ord.created_at) === todayStr
+          ) {
+            this.tableService.syncTableLocally?.(ord.table_id, 'OCCUPIED', ord.total_amount, ord.id);
+          }
+        }
 
         // Sync local sequence counter with highest order number found today in Supabase Cloud
         const today = getLocalDateString();
@@ -261,6 +296,10 @@ export class OrderService {
             this.activeOrdersSubject.next(updated);
             this.persistOrdersLocally();
 
+            if (item.table_id && !item.is_settled && item.status !== 'SETTLED' && item.status !== 'CANCELLED') {
+              this.tableService.syncTableLocally?.(item.table_id, 'OCCUPIED', item.total_amount, item.id);
+            }
+
             // Realtime sequence sync: if another counter placed an order, advance our counter
             const today = new Date().toISOString().slice(0, 10);
             const num = parseInt(item.order_number, 10);
@@ -276,6 +315,14 @@ export class OrderService {
           const updated = this.activeOrders.map(o => o.id === item.id ? { ...o, ...item } : o);
           this.activeOrdersSubject.next(updated);
           this.persistOrdersLocally();
+
+          if (item.table_id) {
+            if (item.is_settled || item.status === 'SETTLED' || item.status === 'CANCELLED') {
+              this.tableService.syncTableLocally?.(item.table_id, 'AVAILABLE', 0);
+            } else {
+              this.tableService.syncTableLocally?.(item.table_id, 'OCCUPIED', item.total_amount, item.id);
+            }
+          }
         }
       });
 

@@ -97,10 +97,9 @@ export class KdsService {
     const itemsToUse = kitchenItems.length > 0 ? kitchenItems : rawItems;
 
     let ticketStatus: KotStatus = 'PENDING';
-    // ✅ FIX: 'IN_KITCHEN' is the DB representation of 'ACCEPTED' (Supabase doesn't store 'ACCEPTED').
-    // Without this mapping, Supabase real-time UPDATE for IN_KITCHEN fell through to 'PENDING',
-    // causing the ticket to snap back to the "New" column immediately after accepting.
-    if (order.status === 'IN_KITCHEN' || order.status === 'ACCEPTED') ticketStatus = 'ACCEPTED';
+    // 'IN_KITCHEN' and 'OPEN' are newly sent orders waiting in the "New" (PENDING) column
+    // until the chef explicitly clicks Accept (which sets orders.status = 'ACCEPTED').
+    if (order.status === 'ACCEPTED') ticketStatus = 'ACCEPTED';
     else if (order.status === 'PREPARING') ticketStatus = 'PREPARING';
     else if (order.status === 'READY') ticketStatus = 'READY';
     else if (order.status === 'SERVED' || order.status === 'SETTLED' || order.status === 'CANCELLED') ticketStatus = 'BUMPED';
@@ -137,12 +136,11 @@ export class KdsService {
 
     try {
       // 1. Fetch active kitchen orders directly from Supabase 'orders' table
-      // ✅ FIX: Include 'OPEN' and 'IN_KITCHEN' (which maps to ACCEPTED in KDS) in the fetch
       const { data: ordersData, error: ordersErr } = await this.supabaseService
         .from('orders')
         .select('*')
         .eq('organization_id', orgId)
-        .in('status', ['OPEN', 'IN_KITCHEN', 'PREPARING', 'READY'])
+        .in('status', ['OPEN', 'IN_KITCHEN', 'ACCEPTED', 'PREPARING', 'READY'])
         .order('created_at', { ascending: false });
 
       if (!ordersErr && ordersData) {
@@ -200,7 +198,7 @@ export class KdsService {
         }
 
         if (payload.eventType === 'INSERT') {
-          if (['IN_KITCHEN', 'PREPARING', 'READY', 'OPEN'].includes(order.status)) {
+          if (['IN_KITCHEN', 'ACCEPTED', 'PREPARING', 'READY', 'OPEN'].includes(order.status)) {
             const ticket = this.mapOrderToKotTicket(order);
             const exists = this.ticketsSubject.value.some(t => t.id === ticket.id || t.order_id === ticket.order_id);
             if (!exists) {
@@ -389,7 +387,10 @@ export class KdsService {
       const targetOrderId = updatedTicket.order_id || updatedTicket.id;
       this.updateOrderInSupabaseKitchen(
         targetOrderId,
-        updatedTicket.status === 'READY' ? 'READY' : (updatedTicket.status === 'PREPARING' ? 'PREPARING' : 'IN_KITCHEN')
+        updatedTicket.status === 'READY' ? 'READY'
+        : updatedTicket.status === 'PREPARING' ? 'PREPARING'
+        : updatedTicket.status === 'ACCEPTED' ? 'ACCEPTED'
+        : 'IN_KITCHEN'
       );
     }
   }
@@ -429,7 +430,7 @@ export class KdsService {
       const dbStatus =
         updatedFields.status === 'READY' ? 'READY'
         : updatedFields.status === 'PREPARING' ? 'PREPARING'
-        : updatedFields.status === 'ACCEPTED' ? 'IN_KITCHEN'
+        : updatedFields.status === 'ACCEPTED' ? 'ACCEPTED'
         : 'SERVED';
       this.updateOrderInSupabaseKitchen(targetOrderId, dbStatus);
 

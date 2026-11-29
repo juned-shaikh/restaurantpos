@@ -26,7 +26,6 @@ import { QrOrderComponent } from './features/qr-order/qr-order.component';
 import { AnalyticsComponent } from './features/analytics/analytics.component';
 import { AdminComponent } from './features/admin/admin.component';
 import { SuperAdminComponent } from './features/super-admin/super-admin.component';
-import { CustomerDisplayComponent } from './features/customer-display/customer-display.component';
 import { LoginComponent } from './features/login/login.component';
 
 @NgModule({
@@ -47,7 +46,6 @@ import { LoginComponent } from './features/login/login.component';
     AnalyticsComponent,
     AdminComponent,
     SuperAdminComponent,
-    CustomerDisplayComponent,
     LoginComponent,
     CustomSelectComponent,
     ToastComponent

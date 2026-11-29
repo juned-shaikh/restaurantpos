@@ -6,12 +6,12 @@
       <i class="ri-arrow-left-line"></i> Back to POS Terminal
     </a>
     <div style="font-size: 13px; font-weight: 600; color: #64748B; display: flex; align-items: center; gap: 6px;">
-      <i class="ri-smartphone-line"></i> Guest Table QR Simulator Preview
+      <i class="ri-smartphone-line"></i> Guest Digital Menu Preview (View-Only)
     </div>
   </div>
 
   <!-- ============================================================== -->
-  <!-- 1. GUEST DINE-IN MOBILE APP (FULL SCREEN NATIVE EXPERIENCE)   -->
+  <!-- GUEST VIEW-ONLY DIGITAL MENU                                   -->
   <!-- ============================================================== -->
   <div
     class="guest-mobile-app"
@@ -49,17 +49,13 @@
       </div>
     </header>
 
-    <!-- Quick Service Call Actions (Call Waiter / Bill) -->
-    <div class="quick-service-actions">
-      <button class="service-pill waiter" (click)="callWaiter()">
-        <i class="ri-notification-3-line"></i> {{ t.callWaiter }}
-      </button>
-      <button class="service-pill bill" (click)="requestBill()">
-        <i class="ri-receipt-line"></i> {{ t.requestBill }}
-      </button>
+    <!-- View-Only Menu Notice -->
+    <div class="view-only-banner" style="margin: 8px 12px; padding: 9px 12px; background: #FFFBEB; border: 1px solid #FDE68A; border-radius: 10px; display: flex; align-items: center; gap: 8px; font-size: 12px; color: #92400E; font-weight: 500;">
+      <i class="ri-book-open-line" style="font-size: 15px; color: #D97706;"></i>
+      <span>{{ t.viewOnlyNotice }}</span>
     </div>
 
-    <!-- Live Running Table Order Status Banner -->
+    <!-- Live Running Table Order Status Banner (placed by Waiter) -->
     <div *ngIf="activeTableOrder" style="margin: 0 12px 8px 12px; padding: 8px 12px; background: #ECFDF5; border: 1px solid #A7F3D0; border-radius: 10px; display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #065F46;">
       <div style="display: flex; align-items: center; gap: 6px; font-weight: 600;">
         <i class="ri-fire-fill" style="color: #059669;"></i>
@@ -67,6 +63,19 @@
       </div>
       <div style="font-weight: 700;">
         {{ t.runningBill }}: ₹{{ activeTableOrder.total_amount | number:'1.2-2' }}
+      </div>
+    </div>
+
+    <!-- Search Dish Box -->
+    <div style="padding: 0 12px 8px 12px;">
+      <div style="display: flex; align-items: center; gap: 8px; background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 10px; padding: 7px 12px;">
+        <i class="ri-search-line" style="color: #94A3B8; font-size: 15px;"></i>
+        <input
+          type="text"
+          [(ngModel)]="searchQuery"
+          [placeholder]="t.searchPlaceholder"
+          style="border: none; background: transparent; outline: none; width: 100%; font-size: 13px; color: #0F172A;"
+        >
       </div>
     </div>
 
@@ -89,7 +98,7 @@
       </button>
     </div>
 
-    <!-- Dish List for Guests -->
+    <!-- Dish List for Guests (View Only) -->
     <main class="mobile-items-list">
       <div *ngIf="filteredDishes.length === 0" class="empty-menu-state">
         <i class="ri-restaurant-line" style="font-size: 36px; color: #94A3B8;"></i>
@@ -105,135 +114,8 @@
           <p class="dish-desc" *ngIf="dish.description">{{ dish.description }}</p>
           <div class="dish-rate">₹{{ dish.price | number:'1.2-2' }}</div>
         </div>
-
-        <!-- Cart Controls: +Add or [- 1 +] counter -->
-        <div class="dish-action-area">
-          <button
-            *ngIf="getCartItemQty(dish.id) === 0"
-            class="add-to-cart-btn"
-            (click)="incrementDish(dish)"
-          >
-            + ADD
-          </button>
-
-          <div *ngIf="getCartItemQty(dish.id) > 0" class="qty-control-pill">
-            <button class="qty-btn" (click)="decrementDish(dish.id)" title="Decrease">-</button>
-            <span class="qty-val">{{ getCartItemQty(dish.id) }}</span>
-            <button class="qty-btn" (click)="incrementDish(dish)" title="Increase">+</button>
-          </div>
-        </div>
       </div>
     </main>
-
-    <!-- Floating Sticky Cart Bar (Shown when items > 0) -->
-    <div class="floating-cart-bar" *ngIf="totalGuestItemCount > 0" (click)="showCartReviewDrawer = true">
-      <div class="cart-bar-left">
-        <div class="cart-pill-count">
-          <i class="ri-shopping-bag-3-fill"></i>
-          <span>{{ totalGuestItemCount }} {{ totalGuestItemCount === 1 ? 'item' : 'items' }}</span>
-        </div>
-        <div class="cart-bar-price">₹{{ guestCartTotal | number:'1.2-2' }}</div>
-      </div>
-
-      <div class="cart-bar-right">
-        <span>{{ t.viewOrder }}</span>
-        <i class="ri-arrow-right-line"></i>
-      </div>
-    </div>
-
-    <!-- Slide-Up Cart Review Drawer / Modal -->
-    <div class="cart-drawer-backdrop" *ngIf="showCartReviewDrawer" (click)="showCartReviewDrawer = false">
-      <div class="cart-drawer-sheet" (click)="$event.stopPropagation()">
-        <div class="drawer-drag-pill"></div>
-
-        <div class="drawer-header-row">
-          <div style="display: flex; align-items: center; gap: 8px;">
-            <i class="ri-restaurant-2-line" style="color: #881337; font-size: 20px;"></i>
-            <h3 style="margin: 0; font-size: 16px; color: #0F172A;">{{ t.yourOrder }} (Table {{ currentTable?.table_number }})</h3>
-          </div>
-          <button class="close-drawer-btn" (click)="showCartReviewDrawer = false">
-            <i class="ri-close-line"></i>
-          </button>
-        </div>
-
-        <!-- Itemized Cart Rows -->
-        <div class="cart-items-scroll">
-          <div *ngFor="let item of guestCart" class="cart-drawer-item">
-            <div class="item-info">
-              <span class="item-name">{{ item.name }}</span>
-              <span class="item-unit-rate">₹{{ item.unit_price }} each</span>
-            </div>
-
-            <div class="item-right">
-              <div class="drawer-qty-pill">
-                <button (click)="updateQty(item, -1)">-</button>
-                <span>{{ item.quantity }}</span>
-                <button (click)="updateQty(item, 1)">+</button>
-              </div>
-              <span class="item-total">₹{{ item.total_price }}</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- Guest Details & Cooking Notes -->
-        <div class="guest-details-box">
-          <input
-            type="text"
-            [(ngModel)]="guestName"
-            [placeholder]="t.namePlaceholder"
-            class="guest-input"
-          >
-          <input
-            type="tel"
-            [(ngModel)]="guestPhone"
-            [placeholder]="t.phonePlaceholder"
-            class="guest-input"
-          >
-          <input
-            type="text"
-            [(ngModel)]="guestNotes"
-            [placeholder]="t.notesPlaceholder"
-            class="guest-input"
-            style="grid-column: 1 / -1;"
-          >
-        </div>
-
-        <!-- Bill Summary & Confirm Button -->
-        <div class="drawer-footer">
-          <div class="bill-total-row">
-            <span>{{ t.toPayOnBill }}</span>
-            <b class="bill-amount">₹{{ guestCartTotal | number:'1.2-2' }}</b>
-          </div>
-
-          <button
-            class="place-order-btn"
-            [disabled]="isSubmitting || guestCart.length === 0"
-            (click)="submitGuestOrder()"
-          >
-            <span *ngIf="!isSubmitting">{{ t.placeOrder }} 👨‍🍳</span>
-            <span *ngIf="isSubmitting">{{ t.sendingOrder }}</span>
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Order Placed Success Confirmation Modal -->
-    <div class="order-success-overlay" *ngIf="orderPlacedSuccess">
-      <div class="order-success-card">
-        <div class="success-icon-badge">
-          <i class="ri-check-line"></i>
-        </div>
-        <h3>{{ t.orderSentTitle }}</h3>
-        <p class="table-tag">Table {{ currentTable?.table_number }}</p>
-        <p class="success-msg">
-          {{ t.orderSentMsg }}
-        </p>
-
-        <button class="btn-order-more" (click)="orderPlacedSuccess = false">
-          <i class="ri-add-line"></i> {{ t.orderMore }}
-        </button>
-      </div>
-    </div>
 
   </div>
 

@@ -315,15 +315,27 @@ export class TableService {
     try {
       const client = this.supabaseService.client;
       if (client) {
-        await this.supabaseService.from('tables').update({
+        const bill = status === 'AVAILABLE' ? 0 : (billAmount ?? 0);
+        const { error } = await this.supabaseService.from('tables').update({
           status,
-          current_bill_amount: status === 'AVAILABLE' ? 0 : (billAmount ?? 0),
-          // ✅ FIX: Always persist current_order_id so other terminals (admin login) can
-          // find the running order by table and show the correct cart & bill amount.
+          current_bill_amount: bill,
           current_order_id: status === 'AVAILABLE' ? null : (orderId ?? null)
         }).eq('id', tableId);
+
+        if (error) {
+          console.warn('⚠️ [TableService] Supabase table update error, retrying without current_order_id:', error.message || error);
+          const { error: fallbackErr } = await this.supabaseService.from('tables').update({
+            status,
+            current_bill_amount: bill
+          }).eq('id', tableId);
+          if (fallbackErr) {
+            console.warn('⚠️ [TableService] Supabase table fallback update error:', fallbackErr.message || fallbackErr);
+          }
+        }
       }
-    } catch (e) {}
+    } catch (e) {
+      console.warn('⚠️ [TableService] Error updating table in Supabase:', e);
+    }
   }
 
   private async deleteTableFromSupabase(tableId: string): Promise<void> {
@@ -361,6 +373,26 @@ export class TableService {
 
   getTableByQrToken(qrToken: string): Table | undefined {
     return this.tables.find(t => t.qr_token === qrToken);
+  }
+
+  /**
+   * Updates local table state from a remote realtime order event without echoing back to Supabase
+   */
+  syncTableLocally(tableId: string, status: Table['status'], billAmount?: number, orderId?: string): void {
+    const updated = this.tables.map(t => {
+      if (t.id === tableId) {
+        return {
+          ...t,
+          status,
+          active_bill_amount: status === 'AVAILABLE' ? 0 : (billAmount ?? t.active_bill_amount),
+          current_order_id: status === 'AVAILABLE' ? undefined : (orderId || t.current_order_id),
+          seated_at: status === 'AVAILABLE' ? undefined : (t.seated_at || new Date().toISOString())
+        };
+      }
+      return t;
+    });
+    this.tablesSubject.next(updated);
+    this.persistTablesLocally();
   }
 
   updateTableStatus(tableId: string, status: Table['status'], billAmount?: number, orderId?: string): void {

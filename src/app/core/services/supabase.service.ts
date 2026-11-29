@@ -8,6 +8,7 @@ import { environment } from '../../../environments/environment';
 export class SupabaseService {
   private supabase: SupabaseClient | null = null;
   public isConnected: boolean = false;
+  private channelSeq = 0;
 
   constructor() {
     this.initSupabase();
@@ -95,7 +96,7 @@ export class SupabaseService {
   ) {
     if (!this.supabase) return null;
 
-    const channelName = `realtime-${tableName}-${Date.now()}`;
+    const channelName = `realtime-${tableName}-${Date.now()}-${++this.channelSeq}`;
     return this.supabase
       .channel(channelName)
       .on(

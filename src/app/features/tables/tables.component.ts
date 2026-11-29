@@ -97,6 +97,17 @@ export class TablesComponent implements OnInit, OnDestroy {
         }
       })
     );
+
+    if (this.orderService.activeOrders$) {
+      this.subs.add(
+        this.orderService.activeOrders$.subscribe(() => {
+          // Keep selected table reference fresh when remote orders update
+          if (this.selectedTable) {
+            this.selectedTable = this.tables.find(item => item.id === this.selectedTable?.id) || null;
+          }
+        })
+      );
+    }
   }
 
   ngOnDestroy(): void {

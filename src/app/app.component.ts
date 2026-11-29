@@ -29,7 +29,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.realtimeSync.initRealtimeListeners();
 
     const isStandaloneRoute = (url: string) => {
-      return url.includes('/login') || url.includes('/qr-order') || url.includes('/customer-display');
+      return url.includes('/login') || url.includes('/qr-order');
     };
 
     this.isAuthPage = isStandaloneRoute(window.location.pathname);
