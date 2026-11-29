@@ -19,7 +19,6 @@ import { MenuComponent } from './features/menu/menu.component';
 import { OrdersComponent } from './features/orders/orders.component';
 import { InventoryComponent } from './features/inventory/inventory.component';
 import { ProcurementComponent } from './features/procurement/procurement.component';
-import { CrmComponent } from './features/crm/crm.component';
 import { StaffComponent } from './features/staff/staff.component';
 import { AccountingComponent } from './features/accounting/accounting.component';
 import { QrOrderComponent } from './features/qr-order/qr-order.component';
@@ -39,7 +38,6 @@ import { LoginComponent } from './features/login/login.component';
     OrdersComponent,
     InventoryComponent,
     ProcurementComponent,
-    CrmComponent,
     StaffComponent,
     AccountingComponent,
     QrOrderComponent,

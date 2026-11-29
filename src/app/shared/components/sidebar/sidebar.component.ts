@@ -36,7 +36,6 @@ export class SidebarComponent implements OnInit, OnDestroy {
     { label: 'Tables', route: '/tables', icon: 'ri-layout-grid-line', roles: ['SUPER_ADMIN', 'ORG_ADMIN', 'BRANCH_MANAGER', 'WAITER', 'CASHIER'], flag: 'enable_tables' },
     { label: 'Menu', route: '/menu', icon: 'ri-restaurant-2-line', roles: ['SUPER_ADMIN', 'ORG_ADMIN', 'BRANCH_MANAGER', 'KITCHEN_CHEF'] },
     { label: 'Kitchen Display', route: '/kds', icon: 'ri-fire-line', badge: 'LIVE', roles: ['SUPER_ADMIN', 'ORG_ADMIN', 'BRANCH_MANAGER', 'KITCHEN_CHEF'], flag: 'enable_kds' },
-    { label: 'Customers', route: '/crm', icon: 'ri-user-heart-line', roles: ['SUPER_ADMIN', 'ORG_ADMIN', 'BRANCH_MANAGER', 'CASHIER'], flag: 'enable_crm' },
     { label: 'Inventory', route: '/inventory', icon: 'ri-box-3-line', roles: ['SUPER_ADMIN', 'ORG_ADMIN', 'BRANCH_MANAGER', 'STORE_KEEPER', 'KITCHEN_CHEF'], flag: 'enable_inventory' },
     { label: 'Procurement', route: '/procurement', icon: 'ri-truck-line', roles: ['SUPER_ADMIN', 'ORG_ADMIN', 'BRANCH_MANAGER', 'STORE_KEEPER'], flag: 'enable_inventory' },
     { label: 'Staff Management', route: '/staff', icon: 'ri-team-line', roles: ['SUPER_ADMIN', 'ORG_ADMIN', 'BRANCH_MANAGER'], flag: 'enable_staff' },

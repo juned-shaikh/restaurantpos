@@ -6,7 +6,6 @@ import { KdsComponent } from './features/kds/kds.component';
 import { MenuComponent } from './features/menu/menu.component';
 import { OrdersComponent } from './features/orders/orders.component';
 import { InventoryComponent } from './features/inventory/inventory.component';
-import { CrmComponent } from './features/crm/crm.component';
 import { StaffComponent } from './features/staff/staff.component';
 import { AccountingComponent } from './features/accounting/accounting.component';
 import { QrOrderComponent } from './features/qr-order/qr-order.component';
@@ -61,12 +60,6 @@ const routes: Routes = [
     component: ProcurementComponent,
     canActivate: [RoleGuard],
     data: { roles: ['SUPER_ADMIN', 'ORG_ADMIN', 'BRANCH_MANAGER', 'STORE_KEEPER'] }
-  },
-  {
-    path: 'crm',
-    component: CrmComponent,
-    canActivate: [RoleGuard],
-    data: { roles: ['SUPER_ADMIN', 'ORG_ADMIN', 'BRANCH_MANAGER', 'CASHIER'] }
   },
   {
     path: 'staff',
