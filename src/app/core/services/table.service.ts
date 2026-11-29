@@ -311,13 +311,16 @@ export class TableService {
     }
   }
 
-  private async updateTableInSupabase(tableId: string, status: Table['status'], billAmount?: number): Promise<void> {
+  private async updateTableInSupabase(tableId: string, status: Table['status'], billAmount?: number, orderId?: string): Promise<void> {
     try {
       const client = this.supabaseService.client;
       if (client) {
         await this.supabaseService.from('tables').update({
           status,
-          current_bill_amount: status === 'AVAILABLE' ? 0 : (billAmount ?? 0)
+          current_bill_amount: status === 'AVAILABLE' ? 0 : (billAmount ?? 0),
+          // ✅ FIX: Always persist current_order_id so other terminals (admin login) can
+          // find the running order by table and show the correct cart & bill amount.
+          current_order_id: status === 'AVAILABLE' ? null : (orderId ?? null)
         }).eq('id', tableId);
       }
     } catch (e) {}
@@ -376,7 +379,9 @@ export class TableService {
     this.tablesSubject.next(updated);
     this.persistTablesLocally();
     const tbl = this.getTableById(tableId);
-    if (tbl) this.saveTableToSupabase(tbl);
+    // ✅ FIX: Pass orderId to updateTableInSupabase so current_order_id is written to DB,
+    // allowing admin on another terminal to link the table to its running order.
+    if (tbl) this.updateTableInSupabase(tableId, status, billAmount, orderId);
   }
 
   async transferTable(req: TableTransferRequest): Promise<boolean> {

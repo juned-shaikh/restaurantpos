@@ -2,7 +2,7 @@
 // TABLE & FLOOR MANAGEMENT MODELS
 // ==============================================================================
 
-export type TableStatus = 'AVAILABLE' | 'OCCUPIED' | 'BILL_REQUESTED' | 'RESERVED';
+export type TableStatus = 'AVAILABLE' | 'OCCUPIED' | 'BILL_REQUESTED' | 'RESERVED' | 'READY';
 export type TableShape = 'SQUARE' | 'ROUND' | 'RECTANGLE';
 
 export interface Floor {

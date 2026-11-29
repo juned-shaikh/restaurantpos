@@ -57,10 +57,16 @@ export class OrdersComponent implements OnInit, OnDestroy {
     if (!tbl) return undefined;
     const rawOrder = this.orderService.getOrderByTableId(tbl.id);
     if (!rawOrder) return undefined;
+    // ✅ FIX: Also treat READY as an active state — the order is done in kitchen but
+    // the waiter hasn't served it yet; admin should still see the running bill.
+    // Also fall back to matching by table_id alone when current_order_id isn't synced
+    // (e.g. admin logged in on a different terminal where current_order_id wasn't persisted to DB yet).
     const isTableActive =
       tbl.status === 'OCCUPIED' ||
       tbl.status === 'BILL_REQUESTED' ||
-      (!!tbl.current_order_id && tbl.current_order_id === rawOrder.id);
+      tbl.status === 'READY' ||
+      (!!tbl.current_order_id && tbl.current_order_id === rawOrder.id) ||
+      (rawOrder.table_id === tbl.id && !rawOrder.is_settled);
     return isTableActive ? rawOrder : undefined;
   }
 

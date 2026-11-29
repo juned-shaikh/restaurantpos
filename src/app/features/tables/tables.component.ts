@@ -135,10 +135,10 @@ export class TablesComponent implements OnInit, OnDestroy {
     const order = this.getTableOrder(table);
     if (order) return order.total_amount;
     // ✅ FIX: Only fall back to persisted bill amount when the table is genuinely
-    // OCCUPIED or BILL_REQUESTED (i.e. a real order exists). Never show a stale
+    // OCCUPIED, READY or BILL_REQUESTED (i.e. a real order exists). Never show a stale
     // ₹ amount for an AVAILABLE table — this caused phantom "Running Bill ₹263"
     // to appear after navigating back from POS without placing any order.
-    if (table.status === 'OCCUPIED' || table.status === 'BILL_REQUESTED') {
+    if (table.status === 'OCCUPIED' || table.status === 'BILL_REQUESTED' || table.status === 'READY') {
       return table.current_bill_amount || table.active_bill_amount || 0;
     }
     return 0;
