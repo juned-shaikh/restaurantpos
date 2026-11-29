@@ -215,20 +215,51 @@ export class KdsService {
             this.persistTicketsLocally();
           } else if (['IN_KITCHEN', 'PREPARING', 'READY', 'ACCEPTED'].includes(order.status)) {
             const updatedTicket = this.mapOrderToKotTicket(order);
-            const existingIdx = this.ticketsSubject.value.findIndex(t => t.id === order.id || t.order_id === order.id);
-            if (existingIdx >= 0) {
-              const existingTicket = this.ticketsSubject.value[existingIdx];
-              // ✅ FIX: Preserve the local KDS status when it's already more advanced than the DB round-trip.
-              // The DB only stores coarse statuses (IN_KITCHEN / PREPARING / READY); local KDS tracks finer
-              // granularity (ACCEPTED). Never let a DB echo downgrade a ticket that is already further along.
-              const statusRank: Record<string, number> = { PENDING: 0, ACCEPTED: 1, PREPARING: 2, READY: 3, SERVED: 4, BUMPED: 5 };
-              const localRank = statusRank[existingTicket.status] ?? 0;
-              const incomingRank = statusRank[updatedTicket.status] ?? 0;
-              const mergedStatus = localRank >= incomingRank ? existingTicket.status : updatedTicket.status;
-              const merged = { ...updatedTicket, status: mergedStatus };
-              const arr = [...this.ticketsSubject.value];
-              arr[existingIdx] = merged;
-              this.ticketsSubject.next(arr);
+            const orderTickets = this.ticketsSubject.value.filter(t => t.id === order.id || t.order_id === order.id);
+
+            if (orderTickets.length > 0) {
+              // Check if there are brand-new items not yet present on any ticket for this order
+              const trackedItemIds = new Set<string>();
+              orderTickets.forEach(t => t.items.forEach(it => trackedItemIds.add(it.order_item_id || it.id)));
+              const brandNewItems = updatedTicket.items.filter(it => !trackedItemIds.has(it.order_item_id || it.id));
+
+              const unfinishedIdx = this.ticketsSubject.value.findIndex(
+                t => (t.id === order.id || t.order_id === order.id) &&
+                  t.status !== 'READY' && t.status !== 'SERVED' && t.status !== 'BUMPED'
+              );
+
+              if (brandNewItems.length > 0 && unfinishedIdx < 0) {
+                // Previous round is already READY/SERVED: spawn a separate PENDING ticket for ONLY the new items
+                const roundNum = order.kot_count || (orderTickets.length + 1);
+                const newRoundTicket: KotTicket = {
+                  ...updatedTicket,
+                  id: `${order.id}-R${roundNum}`,
+                  kot_number: `KOT-${order.order_number}-R${roundNum}`,
+                  status: 'PENDING',
+                  items: brandNewItems.map(it => ({ ...it, kot_ticket_id: `${order.id}-R${roundNum}` }))
+                };
+                this.ticketsSubject.next([newRoundTicket, ...this.ticketsSubject.value]);
+                this.soundService.playNewKotChime();
+              } else {
+                const targetIdx = unfinishedIdx >= 0
+                  ? unfinishedIdx
+                  : this.ticketsSubject.value.findIndex(t => t.id === order.id || t.order_id === order.id);
+                const existingTicket = this.ticketsSubject.value[targetIdx];
+                const statusRank: Record<string, number> = { PENDING: 0, ACCEPTED: 1, PREPARING: 2, READY: 3, SERVED: 4, BUMPED: 5 };
+                const localRank = statusRank[existingTicket.status] ?? 0;
+                const incomingRank = statusRank[updatedTicket.status] ?? 0;
+                const mergedStatus = localRank >= incomingRank ? existingTicket.status : updatedTicket.status;
+                const merged = {
+                  ...updatedTicket,
+                  id: existingTicket.id,
+                  kot_number: existingTicket.kot_number,
+                  items: brandNewItems.length > 0 ? [...existingTicket.items, ...brandNewItems] : existingTicket.items,
+                  status: mergedStatus
+                };
+                const arr = [...this.ticketsSubject.value];
+                arr[targetIdx] = merged;
+                this.ticketsSubject.next(arr);
+              }
             } else {
               this.ticketsSubject.next([updatedTicket, ...this.ticketsSubject.value]);
               this.soundService.playNewKotChime();
@@ -332,9 +363,14 @@ export class KdsService {
       created_at: new Date().toISOString()
     };
     
-    // Check if ticket already exists (e.g. Round 2 re-order for existing running table)
+    // Check if an UNFINISHED ticket already exists for this order (e.g. Round 2 while still cooking).
+    // If previous round is already READY / SERVED / BUMPED, create a separate ticket for ONLY the new items
+    // so already-cooked dishes (e.g. Paneer Tikka) are not shown again to the chef.
     const existing = this.ticketsSubject.value;
-    const idx = existing.findIndex(t => t.id === newTicket.id || (t.order_id && t.order_id === newTicket.order_id));
+    const idx = existing.findIndex(
+      t => (t.id === newTicket.id || (t.order_id && t.order_id === newTicket.order_id)) &&
+        t.status !== 'READY' && t.status !== 'SERVED' && t.status !== 'BUMPED'
+    );
     if (idx >= 0) {
       // PRESERVE previous items and append newly ordered dishes (Round N KOT merge)
       const prevTicket = existing[idx];
@@ -347,7 +383,7 @@ export class KdsService {
         id: prevTicket.id,
         kot_number: newTicket.kot_number || prevTicket.kot_number,
         items: [...prevTicket.items, ...newItemsToAppend],
-        status: newItemsToAppend.length > 0 || prevTicket.status === 'BUMPED'
+        status: newItemsToAppend.length > 0
           ? 'PENDING'
           : (prevTicket.status || 'PENDING')
       };
@@ -360,18 +396,26 @@ export class KdsService {
       this.soundService.playNewKotChime();
       return;
     } else {
-      this.ticketsSubject.next([newTicket, ...existing]);
+      const hasAnyTicketForOrder = existing.some(t => t.id === newTicket.id || (t.order_id && t.order_id === newTicket.order_id));
+      const finalTicket: KotTicket = hasAnyTicketForOrder
+        ? {
+            ...newTicket,
+            id: ticket.kot_number || `${newTicket.id}-R${Date.now()}`
+          }
+        : newTicket;
+      this.ticketsSubject.next([finalTicket, ...existing]);
+      this.persistTicketsLocally();
+      this.saveTicketToSupabase(finalTicket);
+      this.soundService.playNewKotChime();
+      return;
     }
-    
-    this.persistTicketsLocally();
-    this.saveTicketToSupabase(newTicket);
-    this.soundService.playNewKotChime();
   }
 
   toggleItemStrikeThrough(ticketId: string, itemId: string): void {
     let updatedTicket: KotTicket | undefined;
+    const hasExactId = this.tickets.some(t => t.id === ticketId);
     const updated = this.tickets.map(t => {
-      if (t.id === ticketId || t.order_id === ticketId) {
+      if (hasExactId ? t.id === ticketId : (t.id === ticketId || t.order_id === ticketId)) {
         updatedTicket = {
           ...t,
           items: t.items.map(item => item.id === itemId ? { ...item, is_struck_through: !item.is_struck_through } : item)
@@ -400,8 +444,9 @@ export class KdsService {
     let targetOrderId: string = ticketId;
     let targetItems: any[] | undefined;
 
+    const hasExactId = this.tickets.some(t => t.id === ticketId);
     const updated = this.tickets.map(t => {
-      if (t.id === ticketId || t.order_id === ticketId) {
+      if (hasExactId ? t.id === ticketId : (t.id === ticketId || t.order_id === ticketId)) {
         targetOrderId = t.order_id || t.id;
         targetItems = t.items;
         if (t.status === 'PENDING') {

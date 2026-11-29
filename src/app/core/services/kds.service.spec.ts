@@ -183,4 +183,51 @@ describe('KdsService (Kitchen Display Operations Engine)', () => {
     expect(bar.total_kots).toBe(1);
     expect(bar.late_tickets_count).toBe(1);
   });
+
+  it('should create a separate PENDING ticket with only new items when previous round is already READY', () => {
+    service.createTicket({
+      organization_id: 'org-test',
+      branch_id: 'branch-test',
+      order_id: 'ord-7',
+      order_number: '701',
+      kitchen_station_id: 'st-02',
+      kot_number: 'KOT-701',
+      table_number: 'T-07',
+      order_type: 'DINE_IN',
+      status: 'PENDING',
+      items: [
+        { id: 'ki-pt', kot_ticket_id: 'ord-7', order_item_id: 'oi-pt', menu_item_id: 'm1', name: 'Paneer Tikka', quantity: 1, is_struck_through: false, created_at: new Date().toISOString() }
+      ]
+    });
+
+    // Advance Round 1 to READY
+    service.advanceTicketStatus('ord-7'); // ACCEPTED
+    service.advanceTicketStatus('ord-7'); // PREPARING
+    service.advanceTicketStatus('ord-7'); // READY
+    expect(service.tickets[0].status).toBe('READY');
+
+    // Round 2: Naan ordered after Paneer Tikka is READY
+    service.createTicket({
+      organization_id: 'org-test',
+      branch_id: 'branch-test',
+      order_id: 'ord-7',
+      order_number: '701',
+      kitchen_station_id: 'st-02',
+      kot_number: 'KOT-701-R2',
+      table_number: 'T-07',
+      order_type: 'DINE_IN',
+      status: 'PENDING',
+      items: [
+        { id: 'ki-naan', kot_ticket_id: 'ord-7', order_item_id: 'oi-naan', menu_item_id: 'm2', name: 'Naan', quantity: 2, is_struck_through: false, created_at: new Date().toISOString() }
+      ]
+    });
+
+    expect(service.tickets.length).toBe(2);
+    const round2 = service.tickets.find(t => t.kot_number === 'KOT-701-R2')!;
+    const round1 = service.tickets.find(t => t.kot_number === 'KOT-701')!;
+    expect(round1.status).toBe('READY');
+    expect(round1.items.map(i => i.name)).toEqual(['Paneer Tikka']);
+    expect(round2.status).toBe('PENDING');
+    expect(round2.items.map(i => i.name)).toEqual(['Naan']);
+  });
 });
