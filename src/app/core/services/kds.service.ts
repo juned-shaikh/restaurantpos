@@ -96,6 +96,17 @@ export class KdsService {
     const kitchenItems = rawItems.filter((i: any) => i.is_sent_to_kitchen !== false);
     const itemsToUse = kitchenItems.length > 0 ? kitchenItems : rawItems;
 
+    // If order has multiple KOT rounds (kot_round > 1), only surface the latest round's items
+    // as the active kitchen ticket so earlier already-ready/bumped rounds are not shown again.
+    const maxRound = itemsToUse.reduce((max: number, i: any) => Math.max(max, Number(i.kot_round) || 1), 1);
+    const roundItems = maxRound > 1
+      ? itemsToUse.filter((i: any) => (Number(i.kot_round) || 1) === maxRound)
+      : itemsToUse;
+    const finalItems = roundItems.length > 0 ? roundItems : itemsToUse;
+    const orderNum = order.order_number || String(order.id).slice(-4);
+    const ticketId = maxRound > 1 ? `${order.id}-R${maxRound}` : order.id;
+    const kotNum = maxRound > 1 ? `KOT-${orderNum}-R${maxRound}` : `KOT-${orderNum}`;
+
     let ticketStatus: KotStatus = 'PENDING';
     // 'IN_KITCHEN' and 'OPEN' are newly sent orders waiting in the "New" (PENDING) column
     // until the chef explicitly clicks Accept (which sets orders.status = 'ACCEPTED').
@@ -105,18 +116,18 @@ export class KdsService {
     else if (order.status === 'SERVED' || order.status === 'SETTLED' || order.status === 'CANCELLED') ticketStatus = 'BUMPED';
 
     return {
-      id: order.id,
+      id: ticketId,
       organization_id: order.organization_id || this.currentOrgId,
       branch_id: order.branch_id || this.currentBranchId,
       order_id: order.id,
-      order_number: order.order_number || String(order.id).slice(-4),
-      kot_number: `KOT-${order.order_number || String(order.id).slice(-4)}`,
+      order_number: orderNum,
+      kot_number: kotNum,
       table_number: order.table_number || (order.order_type === 'TAKEAWAY' ? 'Takeaway' : 'Counter'),
       order_type: order.order_type || 'DINE_IN',
       status: ticketStatus,
-      items: itemsToUse.map((it: any, idx: number) => ({
+      items: finalItems.map((it: any, idx: number) => ({
         id: it.id || `kot-item-${idx}`,
-        kot_ticket_id: order.id,
+        kot_ticket_id: ticketId,
         order_item_id: it.id || `oi-${idx}`,
         menu_item_id: it.menu_item_id || '',
         name: it.name || 'Dish',

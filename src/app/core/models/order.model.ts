@@ -26,6 +26,7 @@ export interface OrderItem {
   modifiers: OrderItemModifier[];
   kitchen_station_id?: string;
   is_sent_to_kitchen?: boolean;
+  kot_round?: number;
 }
 
 export interface PaymentRecord {

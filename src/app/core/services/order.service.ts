@@ -665,11 +665,12 @@ export class OrderService {
 
     const { rawSubtotal, taxRes, branch } = this.calculateOrderTotals(items, discountPct);
 
-    // Ensure all items in initial order have unique IDs and are stamped as sent to kitchen
+    // Ensure all items in initial order have unique IDs and are stamped as sent to kitchen (Round 1)
     const stampedItems: OrderItem[] = items.map((it, idx) => ({
       ...it,
       id: it.id || `oi-${Date.now()}-${idx}`,
-      is_sent_to_kitchen: true
+      is_sent_to_kitchen: true,
+      kot_round: 1
     }));
 
     const orgId = this.tenantService.currentOrg?.id || 'org-default';
@@ -752,9 +753,14 @@ export class OrderService {
     const existing = this.getOrderById(orderId);
     if (!existing) throw new Error('Existing order not found');
 
+    const currentRound = (existing.kot_count || 1) + 1;
     const existingIds = new Set(existing.items.map(i => i.id));
     const trulyNewItems: OrderItem[] = [];
-    const mergedItems: OrderItem[] = existing.items.map(i => ({ ...i, is_sent_to_kitchen: true }));
+    const mergedItems: OrderItem[] = existing.items.map(i => ({
+      ...i,
+      is_sent_to_kitchen: true,
+      kot_round: i.kot_round || 1
+    }));
 
     for (const item of itemsToAdd) {
       // Skip items that were already sent to kitchen in previous rounds
@@ -764,7 +770,8 @@ export class OrderService {
       const newItem: OrderItem = {
         ...item,
         id: item.id || `oi-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-        is_sent_to_kitchen: true
+        is_sent_to_kitchen: true,
+        kot_round: currentRound
       };
       trulyNewItems.push(newItem);
       mergedItems.push(newItem);
@@ -777,7 +784,6 @@ export class OrderService {
 
     const effectiveDiscount = discountPct !== undefined ? discountPct : (existing.discount_pct || 0);
     const { rawSubtotal, taxRes } = this.calculateOrderTotals(mergedItems, effectiveDiscount);
-    const currentRound = (existing.kot_count || 1) + 1;
 
     const updatedOrder: Order = {
       ...existing,
