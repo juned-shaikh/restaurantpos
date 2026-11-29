@@ -89,7 +89,7 @@ describe('KdsService (Kitchen Display Operations Engine)', () => {
     expect(service.tickets[0].status).toBe('PREPARING');
     expect(service.tickets[0].prep_started_at).toBeTruthy();
 
-    // Round 2 re-order merges new item and resets to PENDING without duplicating oi-1
+    // Round 2 re-order creates a separate PENDING ticket (KOT-101-R2) with only the new item
     service.createTicket({
       organization_id: 'org-test',
       branch_id: 'branch-test',
@@ -101,26 +101,27 @@ describe('KdsService (Kitchen Display Operations Engine)', () => {
       order_type: 'DINE_IN',
       status: 'PENDING',
       items: [
-        { id: 'ki-1', kot_ticket_id: 'ord-101', order_item_id: 'oi-1', menu_item_id: 'm1', name: 'Chai', quantity: 1, is_struck_through: false, created_at: new Date().toISOString() },
         { id: 'ki-2', kot_ticket_id: 'ord-101', order_item_id: 'oi-2', menu_item_id: 'm2', name: 'Samosa', quantity: 2, is_struck_through: false, created_at: new Date().toISOString() }
       ]
     });
-    expect(service.tickets.length).toBe(1);
-    expect(service.tickets[0].items.length).toBe(2);
-    expect(service.tickets[0].status).toBe('PENDING');
+    expect(service.tickets.length).toBe(2);
+    const r1 = service.tickets.find(t => t.id === 'ord-101')!;
+    const r2 = service.tickets.find(t => t.id === 'ord-101-R2')!;
+    expect(r1.status).toBe('PREPARING');
+    expect(r1.items.length).toBe(1);
+    expect(r2.status).toBe('PENDING');
+    expect(r2.items.map(i => i.name)).toEqual(['Samosa']);
 
-    // Toggle item strike-through
+    // Toggle item strike-through on Round 1
     service.toggleItemStrikeThrough('ord-101', 'ki-1');
-    expect(service.tickets[0].items[0].is_struck_through).toBeTrue();
+    expect(service.tickets.find(t => t.id === 'ord-101')!.items[0].is_struck_through).toBeTrue();
 
-    service.advanceTicketStatus('ord-101'); // ACCEPTED
-    service.advanceTicketStatus('ord-101'); // PREPARING
     service.advanceTicketStatus('ord-101'); // READY
-    expect(service.tickets[0].status).toBe('READY');
+    expect(service.tickets.find(t => t.id === 'ord-101')!.status).toBe('READY');
     // ✅ Verify waiter alert fires when order becomes READY
     expect(mockSoundService.playOrderReadyAlert).toHaveBeenCalled();
     service.advanceTicketStatus('ord-101'); // SERVED
-    expect(service.tickets[0].status).toBe('SERVED');
+    expect(service.tickets.find(t => t.id === 'ord-101')!.status).toBe('SERVED');
 
     // Advancing unknown ticket id is safe no-op
     expect(() => service.advanceTicketStatus('unknown-ticket')).not.toThrow();
