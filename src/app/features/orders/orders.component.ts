@@ -1,5 +1,5 @@
 import { Component, OnInit, OnDestroy, HostListener } from '@angular/core';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { MenuService } from '../../core/services/menu.service';
 import { OrderService } from '../../core/services/order.service';
@@ -57,16 +57,13 @@ export class OrdersComponent implements OnInit, OnDestroy {
     if (!tbl) return undefined;
     const rawOrder = this.orderService.getOrderByTableId(tbl.id);
     if (!rawOrder) return undefined;
-    // ✅ FIX: Also treat READY as an active state — the order is done in kitchen but
-    // the waiter hasn't served it yet; admin should still see the running bill.
-    // Also fall back to matching by table_id alone when current_order_id isn't synced
-    // (e.g. admin logged in on a different terminal where current_order_id wasn't persisted to DB yet).
+    // Only show a running order when the table is actually active or explicitly linked
+    // via current_order_id. Do NOT match orphaned orders on AVAILABLE tables.
     const isTableActive =
       tbl.status === 'OCCUPIED' ||
       tbl.status === 'BILL_REQUESTED' ||
       tbl.status === 'READY' ||
-      (!!tbl.current_order_id && tbl.current_order_id === rawOrder.id) ||
-      (rawOrder.table_id === tbl.id && !rawOrder.is_settled);
+      (!!tbl.current_order_id && tbl.current_order_id === rawOrder.id);
     return isTableActive ? rawOrder : undefined;
   }
 
@@ -161,6 +158,7 @@ export class OrdersComponent implements OnInit, OnDestroy {
     public qrCodeService: QrCodeService,
     private crmService: CrmService,
     private route: ActivatedRoute,
+    private router: Router,
     private toast: ToastService
   ) {}
 
@@ -169,17 +167,34 @@ export class OrdersComponent implements OnInit, OnDestroy {
       this.menuService.categories$.subscribe(c => this.categories = c)
     );
     this.subs.add(
-      this.menuService.items$.subscribe(i => this.items = i)
+      this.menuService.items$.subscribe(i => {
+        this.items = i;
+        if (this.selectedTableId && this.orderType === 'DINE_IN' && this.unsentCartCount === 0) {
+          this.loadRunningOrderIntoCart();
+        }
+      })
     );
     this.subs.add(
       this.tableService.tables$.subscribe(t => {
         this.tables = t;
-        if (this.selectedTableId && !t.some(tbl => tbl.id === this.selectedTableId)) {
+        if (this.selectedTableId && t.length > 0 && !t.some(tbl => tbl.id === this.selectedTableId)) {
           this.selectedTableId = '';
           this.resetCartState();
+        } else if (this.selectedTableId && this.orderType === 'DINE_IN' && this.unsentCartCount === 0) {
+          this.loadRunningOrderIntoCart();
         }
       })
     );
+
+    if (this.orderService.activeOrders$) {
+      this.subs.add(
+        this.orderService.activeOrders$.subscribe(() => {
+          if (this.selectedTableId && this.orderType === 'DINE_IN' && this.unsentCartCount === 0) {
+            this.loadRunningOrderIntoCart();
+          }
+        })
+      );
+    }
 
     this.subs.add(
       this.tenantService.currentOrg$.subscribe(() => {
@@ -188,13 +203,13 @@ export class OrdersComponent implements OnInit, OnDestroy {
       })
     );
 
-    // Check query params if navigated directly to settle a table (e.g. from /tables)
+    // Check query params if navigated directly to settle a table (e.g. from /tables or page refresh)
     this.subs.add(
       this.route.queryParams.subscribe(params => {
         if (params['tableId']) {
           this.selectedTableId = params['tableId'];
           this.orderType = 'DINE_IN';
-          this.onTableSelect();
+          this.loadRunningOrderIntoCart();
 
           if (params['settle'] === 'true') {
             setTimeout(() => {
@@ -226,16 +241,52 @@ export class OrdersComponent implements OnInit, OnDestroy {
       this.customerName = '';
       this.customerPhone = '';
     }
+    this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { tableId: null, settle: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true
+    });
   }
 
   onTableSelect(): void {
+    if (!this.selectedTableId || this.orderType !== 'DINE_IN') return;
+    // Persist selected tableId in URL so browser refresh preserves the selected table & running bill
+    this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { tableId: this.selectedTableId },
+      queryParamsHandling: 'merge',
+      replaceUrl: true
+    });
+    this.loadRunningOrderIntoCart();
+  }
+
+  private loadRunningOrderIntoCart(): void {
     if (!this.selectedTableId || this.orderType !== 'DINE_IN') return;
     const selectedTable = this.tables.find(t => t.id === this.selectedTableId);
     const existingOrder = this.getActiveTableOrder(selectedTable);
 
     if (existingOrder && existingOrder.items?.length > 0) {
-      // Mark all existing items on the running bill as already sent to kitchen
-      this.cartItems = existingOrder.items.map(it => ({ ...it, is_sent_to_kitchen: true }));
+      // Mark all existing items on the running bill as already sent to kitchen,
+      // and self-heal any missing unit_price/total_price from the menu catalog.
+      this.cartItems = existingOrder.items.map(it => {
+        const qty = Number(it.quantity) || 1;
+        const menuDish = this.items.find(m => m.id === it.menu_item_id || m.name === it.name);
+        const unitPrice = typeof it.unit_price === 'number' && !isNaN(it.unit_price)
+          ? it.unit_price
+          : (menuDish?.price ?? 0);
+        const modSum = (it.modifiers || []).reduce((sum, m) => sum + (m.price_adjustment || 0), 0);
+        const totalPrice = typeof it.total_price === 'number' && !isNaN(it.total_price)
+          ? it.total_price
+          : (unitPrice + modSum) * qty;
+        return {
+          ...it,
+          quantity: qty,
+          unit_price: unitPrice,
+          total_price: totalPrice,
+          is_sent_to_kitchen: true
+        };
+      });
       this.discountPct = existingOrder.discount_pct || 0;
       this.activeOrderToSettle = existingOrder;
       this.syncDiscountValues();
@@ -756,7 +807,14 @@ export class OrdersComponent implements OnInit, OnDestroy {
     this.showPaymentModal = false;
     this.activeOrderToSettle = null;
     this.splitPayments = [];
+    this.selectedTableId = '';
     this.clearCart();
+    this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { tableId: null, settle: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true
+    });
     this.toast.success(`Payment of ₹${amount} received for Table ${tableNo}! Tax invoice printed.`, 'Order Settled');
   }
 

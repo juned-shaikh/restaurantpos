@@ -431,7 +431,7 @@ export class KdsService {
         : updatedFields.status === 'PREPARING' ? 'PREPARING'
         : updatedFields.status === 'ACCEPTED' ? 'IN_KITCHEN'
         : 'SERVED';
-      this.updateOrderInSupabaseKitchen(targetOrderId, dbStatus, targetItems);
+      this.updateOrderInSupabaseKitchen(targetOrderId, dbStatus);
 
       // ✅ FIX: Alert the waiter with a distinct sound when order is marked READY.
       // Previously no notification was fired at this transition point.
