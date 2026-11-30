@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { BehaviorSubject, Observable } from 'rxjs';
-import { MenuCategory, MenuItem, ModifierGroup, ComboMenu } from '../models/menu.model';
+import { MenuCategory, MenuItem, MenuItemVariant, ModifierGroup, ComboMenu } from '../models/menu.model';
 import { SupabaseService } from './supabase.service';
 import { TenantService } from './tenant.service';
 
@@ -23,6 +23,39 @@ export class MenuService {
   }
   private get STORAGE_KEY_ITEMS(): string {
     return `orderrestro_menu_items_${this.currentOrgId}`;
+  }
+  private get STORAGE_KEY_VARIANTS(): string {
+    return `orderrestro_menu_variants_${this.currentOrgId}`;
+  }
+
+  private getLocalVariantsMap(): Record<string, MenuItemVariant[]> {
+    try {
+      const raw = localStorage.getItem(this.STORAGE_KEY_VARIANTS);
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  }
+
+  private saveLocalVariants(itemId: string, variants?: MenuItemVariant[]): void {
+    try {
+      const map = this.getLocalVariantsMap();
+      if (variants && variants.length > 0) {
+        map[itemId] = variants;
+      } else {
+        delete map[itemId];
+      }
+      localStorage.setItem(this.STORAGE_KEY_VARIANTS, JSON.stringify(map));
+    } catch {}
+  }
+
+  private mergeLocalVariants(items: MenuItem[]): MenuItem[] {
+    const map = this.getLocalVariantsMap();
+    return items.map(item => {
+      if (item.variants && item.variants.length > 0) return item;
+      const local = map[item.id];
+      return local && local.length > 0 ? { ...item, variants: local } : item;
+    });
   }
 
   constructor(
@@ -107,7 +140,7 @@ export class MenuService {
         .order('display_order', { ascending: true });
 
       if (!itemErr && itemData && itemData.length > 0) {
-        this.itemsSubject.next(itemData);
+        this.itemsSubject.next(this.mergeLocalVariants(itemData));
         this.persistItemsLocally();
       }
     } catch (err) {
@@ -158,7 +191,7 @@ export class MenuService {
 
       if (!itemErr && itemData && itemData.length > 0) {
         console.log(`☁️ [MenuService] Loaded ${itemData.length} menu items from Supabase for ${orgId}.`);
-        this.itemsSubject.next(itemData);
+        this.itemsSubject.next(this.mergeLocalVariants(itemData));
         this.persistItemsLocally();
       }
 
@@ -267,7 +300,7 @@ export class MenuService {
   private async saveMenuItemToSupabase(item: MenuItem): Promise<void> {
     try {
       if (this.supabaseService.client) {
-        const { error } = await this.supabaseService.from('menu_items').upsert({
+        const basePayload: Record<string, any> = {
           id: item.id,
           organization_id: item.organization_id || this.currentOrgId,
           category_id: item.category_id,
@@ -285,9 +318,19 @@ export class MenuService {
           prep_time_mins: item.prep_time_mins || 10,
           display_order: item.display_order || 1,
           is_combo: item.is_combo ?? false
-        });
+        };
+        const payloadWithVariants = item.variants && item.variants.length > 0
+          ? { ...basePayload, variants: item.variants }
+          : basePayload;
+
+        const { error } = await this.supabaseService.from('menu_items').upsert(payloadWithVariants);
         if (error) {
-          console.warn('⚠️ [MenuService] Supabase menu_items notice:', error.message || error);
+          const msg = String(error.message || error);
+          if (msg.toLowerCase().includes('variants')) {
+            await this.supabaseService.from('menu_items').upsert(basePayload);
+          } else {
+            console.warn('⚠️ [MenuService] Supabase menu_items notice:', msg);
+          }
         }
       }
     } catch (e) {
@@ -323,6 +366,7 @@ export class MenuService {
 
   saveMenuItem(item: MenuItem): void {
     if (item.id) {
+      this.saveLocalVariants(item.id, item.variants);
       const updated = this.items.map(i => i.id === item.id ? { ...item, organization_id: item.organization_id || this.currentOrgId } : i);
       this.itemsSubject.next(updated);
       this.persistItemsLocally();
@@ -333,6 +377,7 @@ export class MenuService {
         id: `m-${Date.now()}`,
         organization_id: this.currentOrgId
       };
+      this.saveLocalVariants(newItem.id, newItem.variants);
       this.itemsSubject.next([...this.items, newItem]);
       this.persistItemsLocally();
       this.saveMenuItemToSupabase(newItem);

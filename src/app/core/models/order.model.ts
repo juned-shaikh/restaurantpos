@@ -18,6 +18,7 @@ export interface OrderItem {
   order_id?: string;
   menu_item_id: string;
   name: string;
+  variant_name?: string;
   quantity: number;
   unit_price: number;
   total_price: number;

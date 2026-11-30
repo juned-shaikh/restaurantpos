@@ -1,7 +1,7 @@
 import { Component, OnInit } from '@angular/core';
 import { MenuService } from '../../core/services/menu.service';
 import { ToastService } from '../../core/services/toast.service';
-import { MenuCategory, MenuItem } from '../../core/models/menu.model';
+import { MenuCategory, MenuItem, MenuItemVariant } from '../../core/models/menu.model';
 
 @Component({
   selector: 'app-menu',
@@ -105,6 +105,51 @@ export class MenuComponent implements OnInit {
     this.menuService.toggleItemAvailability(item.id);
   }
 
+  // Portion / Size Variants state
+  pricingMode: 'SINGLE' | 'VARIANTS' = 'SINGLE';
+  variantRows: MenuItemVariant[] = [];
+
+  setPricingMode(mode: 'SINGLE' | 'VARIANTS'): void {
+    this.pricingMode = mode;
+    if (mode === 'VARIANTS' && this.variantRows.length === 0) {
+      const base = Number(this.editingItem.price || 0);
+      this.variantRows = [
+        { name: 'Quarter', price: 0 },
+        { name: 'Half', price: 0 },
+        { name: 'Full', price: base > 0 ? base : 0 }
+      ];
+    }
+  }
+
+  applyVariantPreset(preset: 'QHF' | 'HF' | 'SML'): void {
+    if (preset === 'QHF') {
+      this.variantRows = [
+        { name: 'Quarter', price: 0 },
+        { name: 'Half', price: 0 },
+        { name: 'Full', price: 0 }
+      ];
+    } else if (preset === 'HF') {
+      this.variantRows = [
+        { name: 'Half', price: 0 },
+        { name: 'Full', price: 0 }
+      ];
+    } else {
+      this.variantRows = [
+        { name: 'Small', price: 0 },
+        { name: 'Medium', price: 0 },
+        { name: 'Large', price: 0 }
+      ];
+    }
+  }
+
+  addVariantRow(): void {
+    this.variantRows.push({ name: '', price: 0 });
+  }
+
+  removeVariantRow(idx: number): void {
+    this.variantRows.splice(idx, 1);
+  }
+
   openAddItemModal(): void {
     this.editingItem = {
       name: '',
@@ -118,12 +163,45 @@ export class MenuComponent implements OnInit {
       prep_time_mins: 8,
       tax_rate: 5.0
     };
+    this.pricingMode = 'SINGLE';
+    this.variantRows = [];
+    this.showItemModal = true;
+  }
+
+  openEditItemModal(item: MenuItem): void {
+    this.editingItem = { ...item };
+    if (item.variants && item.variants.length > 0) {
+      this.pricingMode = 'VARIANTS';
+      this.variantRows = item.variants.map(v => ({ ...v }));
+    } else {
+      this.pricingMode = 'SINGLE';
+      this.variantRows = [];
+    }
     this.showItemModal = true;
   }
 
   saveItem(): void {
-    if (!this.editingItem.name || !this.editingItem.price) {
-      this.toast.warning('Please enter Item Name and Price.');
+    if (!this.editingItem.name?.trim()) {
+      this.toast.warning('Please enter Item Name.');
+      return;
+    }
+
+    let finalPrice = Number(this.editingItem.price || 0);
+    let finalVariants: MenuItemVariant[] | undefined = undefined;
+
+    if (this.pricingMode === 'VARIANTS') {
+      const cleaned = this.variantRows
+        .map(v => ({ name: (v.name || '').trim(), price: Number(v.price || 0) }))
+        .filter(v => v.name.length > 0 && v.price > 0);
+
+      if (cleaned.length === 0) {
+        this.toast.warning('Add at least one portion with a name and price > 0.');
+        return;
+      }
+      finalVariants = cleaned;
+      finalPrice = Math.min(...cleaned.map(v => v.price));
+    } else if (finalPrice <= 0) {
+      this.toast.warning('Please enter a valid Selling Price.');
       return;
     }
 
@@ -132,18 +210,19 @@ export class MenuComponent implements OnInit {
     this.menuService.saveMenuItem({
       id: this.editingItem.id || '',
       organization_id: this.menuService.currentOrgId,
-      name: this.editingItem.name,
+      name: this.editingItem.name.trim(),
       short_code: this.editingItem.short_code,
       description: this.editingItem.description,
-      price: Number(this.editingItem.price),
+      price: finalPrice,
+      variants: finalVariants,
       cost_price: Number(this.editingItem.cost_price || 0),
       category_id: this.editingItem.category_id || '',
       category_name: cat?.name || 'Beverages',
       is_veg: !!this.editingItem.is_veg,
-      is_available: true,
+      is_available: this.editingItem.is_available ?? true,
       prep_time_mins: Number(this.editingItem.prep_time_mins || 5),
-      tax_rate: 5.0,
-      display_order: 1,
+      tax_rate: this.editingItem.tax_rate ?? 5.0,
+      display_order: this.editingItem.display_order || 1,
       is_combo: false
     });
 

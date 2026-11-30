@@ -11,7 +11,7 @@ import { SecurityService } from '../../core/services/security.service';
 import { ToastService } from '../../core/services/toast.service';
 import { QrCodeService } from '../../core/services/qr-code.service';
 import { CrmService } from '../../core/services/crm.service';
-import { MenuItem, MenuCategory } from '../../core/models/menu.model';
+import { MenuItem, MenuCategory, MenuItemVariant } from '../../core/models/menu.model';
 import { OrderItem, Order } from '../../core/models/order.model';
 import { Table } from '../../core/models/table.model';
 import { SelectOption } from '../../shared/components/custom-select/custom-select.component';
@@ -316,10 +316,19 @@ export class OrdersComponent implements OnInit, OnDestroy {
     });
   }
 
-  addToCart(dish: MenuItem): void {
-    // Look for existing unsent item of the same dish to increment
+  addToCart(dish: MenuItem, variant?: MenuItemVariant): void {
+    const resolvedVariant = variant || (dish.variants && dish.variants.length > 0 ? dish.variants[0] : undefined);
+    const variantName = resolvedVariant?.name;
+    const itemName = variantName ? `${dish.name} (${variantName})` : dish.name;
+    const unitPrice = resolvedVariant ? resolvedVariant.price : dish.price;
+
+    // Look for existing unsent item of the same dish + portion to increment
     const existing = this.cartItems.find(
-      i => !i.is_sent_to_kitchen && i.menu_item_id === dish.id && (!i.modifiers || i.modifiers.length === 0) && !i.notes
+      i => !i.is_sent_to_kitchen
+        && i.menu_item_id === dish.id
+        && (i.variant_name || '') === (variantName || '')
+        && (!i.modifiers || i.modifiers.length === 0)
+        && !i.notes
     );
     if (existing) {
       existing.quantity++;
@@ -328,10 +337,11 @@ export class OrdersComponent implements OnInit, OnDestroy {
       this.cartItems.push({
         id: `oi-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
         menu_item_id: dish.id,
-        name: dish.name,
+        name: itemName,
+        variant_name: variantName,
         quantity: 1,
-        unit_price: dish.price,
-        total_price: dish.price,
+        unit_price: unitPrice,
+        total_price: unitPrice,
         is_veg: dish.is_veg,
         modifiers: [],
         notes: '',
@@ -340,6 +350,23 @@ export class OrdersComponent implements OnInit, OnDestroy {
       });
     }
     this.syncDiscountValues();
+  }
+
+  getShortVariantLabel(name: string): string {
+    const lower = (name || '').trim().toLowerCase();
+    if (lower === 'quarter') return 'Q';
+    if (lower === 'half') return 'H';
+    if (lower === 'full') return 'F';
+    if (lower === 'small') return 'S';
+    if (lower === 'medium') return 'M';
+    if (lower === 'large') return 'L';
+    return name.length > 5 ? name.slice(0, 4) : name;
+  }
+
+  getVariantCartCount(dishId: string, variantName: string): number {
+    return this.cartItems
+      .filter(i => i.menu_item_id === dishId && i.variant_name === variantName)
+      .reduce((sum, i) => sum + i.quantity, 0);
   }
 
   updateQty(item: OrderItem, delta: number): void {

@@ -36,6 +36,12 @@ export interface MenuCategory {
   item_count?: number;
 }
 
+export interface MenuItemVariant {
+  name: string;
+  price: number;
+  is_default?: boolean;
+}
+
 export interface MenuItem {
   id: string;
   organization_id: string;
@@ -48,6 +54,7 @@ export interface MenuItem {
   short_code?: string;
   description?: string;
   price: number;
+  variants?: MenuItemVariant[];
   cost_price: number;
   tax_rate: number;
   is_veg: boolean;

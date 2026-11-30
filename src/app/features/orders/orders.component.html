@@ -57,7 +57,8 @@
         *ngFor="let dish of filteredDishes"
         class="dish-card"
         [class.in-cart]="getItemCartCount(dish.id) > 0"
-        (click)="addToCart(dish)"
+        [class.has-variants]="dish.variants && dish.variants.length > 0"
+        (click)="(!dish.variants || dish.variants.length === 0) && addToCart(dish)"
       >
         <div class="dish-card-inner">
           <div class="dish-header">
@@ -68,7 +69,21 @@
             <span class="short-code" *ngIf="getItemCartCount(dish.id) === 0">{{ dish.short_code }}</span>
           </div>
           <div class="dish-name">{{ dish.name }}</div>
-          <div class="dish-price">₹{{ dish.price | number:'1.2-2' }}</div>
+          <div class="dish-price" *ngIf="!dish.variants || dish.variants.length === 0">₹{{ dish.price | number:'1.2-2' }}</div>
+          <div class="variant-pills-row" *ngIf="dish.variants && dish.variants.length > 0">
+            <button
+              type="button"
+              *ngFor="let v of dish.variants"
+              class="variant-pill-btn"
+              [class.active]="getVariantCartCount(dish.id, v.name) > 0"
+              (click)="addToCart(dish, v); $event.stopPropagation()"
+              [title]="v.name + ' — ₹' + v.price"
+            >
+              <span class="vp-label">{{ getShortVariantLabel(v.name) }}</span>
+              <span class="vp-price">₹{{ v.price | number:'1.0-0' }}</span>
+              <span class="vp-count" *ngIf="getVariantCartCount(dish.id, v.name) > 0">{{ getVariantCartCount(dish.id, v.name) }}</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>

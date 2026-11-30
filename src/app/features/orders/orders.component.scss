@@ -379,6 +379,62 @@
     color: #881337;
     margin-top: 2px;
   }
+
+  &.has-variants {
+    cursor: default;
+    &:active { transform: none; }
+  }
+
+  .variant-pills-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-top: 4px;
+  }
+
+  .variant-pill-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 7px;
+    border-radius: 7px;
+    border: 1px solid #E2E8F0;
+    background: #F8FAFC;
+    color: #0F172A;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.12s ease;
+
+    .vp-label {
+      color: #881337;
+      font-weight: 800;
+    }
+
+    .vp-price {
+      color: #334155;
+      font-weight: 600;
+    }
+
+    .vp-count {
+      background: #881337;
+      color: #FFFFFF;
+      font-size: 10px;
+      padding: 0 5px;
+      border-radius: 999px;
+      line-height: 15px;
+    }
+
+    &:hover {
+      border-color: #881337;
+      background: #FFF1F2;
+    }
+
+    &.active {
+      border-color: #881337;
+      background: #FFE4E6;
+    }
+  }
 }
 
 /* RIGHT: POS CART SIDEBAR */

@@ -112,7 +112,12 @@
             <span class="dish-title">{{ dish.name }}</span>
           </div>
           <p class="dish-desc" *ngIf="dish.description">{{ dish.description }}</p>
-          <div class="dish-rate">₹{{ dish.price | number:'1.2-2' }}</div>
+          <div class="dish-rate" *ngIf="!dish.variants || dish.variants.length === 0">₹{{ dish.price | number:'1.2-2' }}</div>
+          <div class="dish-variants" *ngIf="dish.variants && dish.variants.length > 0" style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px;">
+            <span *ngFor="let v of dish.variants" style="font-size: 12px; font-weight: 700; color: #881337; background: #FFF1F2; border: 1px solid #FECDD3; padding: 3px 8px; border-radius: 6px;">
+              {{ v.name }} ₹{{ v.price | number:'1.0-2' }}
+            </span>
+          </div>
         </div>
       </div>
     </main>
