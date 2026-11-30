@@ -11,9 +11,21 @@
       </p>
     </div>
 
-    <button class="btn btn-primary btn-lg" (click)="openOnboardModal()">
-      <i class="ri-add-line" style="margin-right: 4px;"></i> Onboard New Cafe Client
-    </button>
+    <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+      <div style="display: flex; align-items: center; gap: 6px; background: #F8FAFC; border: 1px solid #E2E8F0; padding: 4px 8px; border-radius: 8px;">
+        <i class="ri-qr-code-line" style="color: #881337;"></i>
+        <input
+          type="text"
+          [(ngModel)]="platformUpiInput"
+          placeholder="Your UPI ID (e.g. 98xxxx@upi)"
+          style="border: none; background: transparent; outline: none; font-size: 12px; width: 165px; font-family: monospace;"
+        >
+        <button type="button" class="btn btn-xs btn-outline" (click)="savePlatformUpi()">Save UPI</button>
+      </div>
+      <button class="btn btn-primary btn-lg" (click)="openOnboardModal()">
+        <i class="ri-add-line" style="margin-right: 4px;"></i> Onboard New Cafe Client
+      </button>
+    </div>
   </div>
 
   <!-- SaaS Metrics Grid -->
@@ -112,12 +124,30 @@
               </span>
             </td>
             <td>
-              <span class="badge" [class.badge-available]="t.is_active" [class.badge-occupied]="!t.is_active">
-                {{ t.is_active ? 'ACTIVE' : 'SUSPENDED' }}
+              <span class="badge"
+                [class.badge-available]="t.is_active && !isTenantExpired(t)"
+                [class.badge-occupied]="!t.is_active || isTenantExpired(t)">
+                {{ !t.is_active ? 'SUSPENDED' : (isTenantExpired(t) ? 'EXPIRED' : 'ACTIVE') }}
               </span>
+              <div *ngIf="t.is_active && !isTenantExpired(t) && t.id !== 'org-default'" style="font-size: 10.5px; color: #64748B; margin-top: 2px;">
+                {{ getDaysLeft(t) }}d left
+              </div>
+              <div *ngIf="getPendingRenewal(t) as req" style="font-size: 10.5px; color: #B45309; font-weight: 700; margin-top: 2px;">
+                UPI UTR: {{ req.utrRef }}
+              </div>
             </td>
             <td>
               <div class="tenant-actions-bar">
+                <button
+                  *ngIf="t.id !== 'org-default' && (!t.is_active || isTenantExpired(t) || getPendingRenewal(t))"
+                  type="button"
+                  class="action-pos-btn"
+                  style="background: #15803D;"
+                  (click)="activateOneMonth(t)"
+                  title="Verify UPI & Activate for 1 Month (30 Days)"
+                >
+                  <i class="ri-check-double-line"></i> +1 Mo
+                </button>
                 <button
                   type="button"
                   class="action-pos-btn"

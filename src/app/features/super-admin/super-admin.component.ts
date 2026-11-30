@@ -25,6 +25,7 @@ export class SuperAdminComponent implements OnInit, OnDestroy {
   tenants: SaasTenantSummary[] = [];
   searchQuery: string = '';
   statusFilter: 'ALL' | 'ACTIVE' | 'SUSPENDED' | 'TRIAL' = 'ALL';
+  platformUpiInput: string = '';
   private subs = new Subscription();
 
   // Edit Tenant / Plan Modal State
@@ -95,6 +96,7 @@ export class SuperAdminComponent implements OnInit, OnDestroy {
   ) {}
 
   ngOnInit(): void {
+    this.platformUpiInput = this.tenantService.getPlatformUpiId?.() || '9800000000@upi';
     this.subs.add(
       this.tenantService.tenants$.subscribe(list => {
         this.tenants = list;
@@ -263,6 +265,34 @@ _Please keep your credentials safe and bookmark the portal link._`;
 
   getTenantExpiry(t: SaasTenantSummary): string | undefined {
     return t.subscription_ends_at || t.trial_ends_at;
+  }
+
+  isTenantExpired(t: SaasTenantSummary): boolean {
+    return this.tenantService.isSubscriptionExpired?.(t.id) === true;
+  }
+
+  getDaysLeft(t: SaasTenantSummary): number {
+    return this.tenantService.getSubscriptionDaysRemaining?.(t.id) ?? 30;
+  }
+
+  getPendingRenewal(t: SaasTenantSummary): { utrRef: string; planTier: SubscriptionTier; requestedAt: string } | null {
+    return this.tenantService.getRenewalRequest?.(t.id) || null;
+  }
+
+  savePlatformUpi(): void {
+    const clean = this.platformUpiInput.trim();
+    if (!clean) {
+      this.toast.warning('Please enter a valid UPI ID or mobile UPI.');
+      return;
+    }
+    this.tenantService.setPlatformUpiId(clean);
+    this.toast.success(`Platform UPI updated to ${clean}`, 'UPI Saved');
+  }
+
+  activateOneMonth(tenant: SaasTenantSummary): void {
+    const pending = this.getPendingRenewal(tenant);
+    this.tenantService.activateForOneMonth(tenant.id, pending?.planTier);
+    this.toast.success(`${tenant.name} activated for 1 month (30 days)!`, 'Activated +30 Days');
   }
 
   get filteredTenants(): SaasTenantSummary[] {

@@ -144,4 +144,37 @@ describe('TenantService (Multi-Tenant Isolation & Feature Flags)', () => {
     expect(service.deleteTenant('org-manage')).toBeTrue();
     expect(service.currentOrgId).not.toBe('org-manage');
   });
+
+  it('should auto-detect 1-month expiry, store UPI renewal requests, and activate for +1 month', () => {
+    // Platform UPI config
+    expect(service.getPlatformUpiId()).toBeTruthy();
+    service.setPlatformUpiId('mycafe@okicici');
+    expect(service.getPlatformUpiId()).toBe('mycafe@okicici');
+
+    // org-default never expires
+    expect(service.isSubscriptionExpired('org-default')).toBeFalse();
+
+    // Expired tenant (31 days old)
+    const expiredTenant = {
+      ...makeTenant('org-exp', 'Expired Cafe'),
+      subscription_ends_at: new Date(Date.now() - 86400000).toISOString()
+    };
+    service.addTenant(expiredTenant);
+    expect(service.isSubscriptionExpired('org-exp')).toBeTrue();
+    expect(service.getSubscriptionDaysRemaining('org-exp')).toBeLessThanOrEqual(0);
+
+    // Owner submits UPI UTR renewal request
+    expect(service.submitRenewalRequest('org-exp', '', 'GROWTH')).toBeFalse();
+    expect(service.submitRenewalRequest('org-exp', 'UTR998877', 'GROWTH')).toBeTrue();
+    expect(service.getRenewalRequest('org-exp')?.utrRef).toBe('UTR998877');
+
+    // SuperAdmin activates for 1 month (30 days)
+    const activated = service.activateForOneMonth('org-exp', 'GROWTH');
+    expect(activated?.is_active).toBeTrue();
+    expect(activated?.subscription_status).toBe('ACTIVE');
+    expect(service.isSubscriptionExpired('org-exp')).toBeFalse();
+    expect(service.getSubscriptionDaysRemaining('org-exp')).toBeGreaterThanOrEqual(29);
+    expect(service.getRenewalRequest('org-exp')).toBeNull();
+    expect(service.activateForOneMonth('missing-org')).toBeNull();
+  });
 });

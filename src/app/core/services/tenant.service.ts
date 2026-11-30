@@ -9,6 +9,8 @@ import { SupabaseService } from './supabase.service';
 export class TenantService {
   private readonly STORAGE_KEY_TENANTS = 'orderrestro_saas_tenants_v2';
   private readonly STORAGE_KEY_ACTIVE_ORG = 'orderrestro_active_org_id_v2';
+  private readonly STORAGE_KEY_PLATFORM_UPI = 'orderrestro_platform_upi_v1';
+  private readonly STORAGE_KEY_RENEWALS = 'orderrestro_renewal_requests_v1';
 
   // Master Initial Cafes / Tenants
   private readonly defaultTenants: SaasTenantSummary[] = [
@@ -294,6 +296,121 @@ export class TenantService {
     if (!orgId) return true;
     const found = this.tenantsSubject.value.find(t => t.id === orgId);
     return found ? found.is_active !== false : true;
+  }
+
+  getPlatformUpiId(): string {
+    try {
+      return localStorage.getItem(this.STORAGE_KEY_PLATFORM_UPI) || '9800000000@upi';
+    } catch {
+      return '9800000000@upi';
+    }
+  }
+
+  setPlatformUpiId(upiId: string): void {
+    const clean = (upiId || '').trim();
+    if (!clean) return;
+    try {
+      localStorage.setItem(this.STORAGE_KEY_PLATFORM_UPI, clean);
+    } catch {}
+  }
+
+  getSubscriptionDaysRemaining(orgId: string = this.currentOrgId): number {
+    if (!orgId || orgId === 'org-default') return 365;
+    const found = this.tenantsSubject.value.find(t => t.id === orgId);
+    if (!found) return 30;
+    const expiryStr = found.subscription_ends_at || found.trial_ends_at;
+    if (!expiryStr) return 30;
+    const diffMs = new Date(expiryStr).getTime() - Date.now();
+    return Math.ceil(diffMs / 86400000);
+  }
+
+  isSubscriptionExpired(orgId: string = this.currentOrgId): boolean {
+    if (!orgId || orgId === 'org-default') return false;
+    const found = this.tenantsSubject.value.find(t => t.id === orgId);
+    if (!found) return false;
+    if (found.is_active === false || found.subscription_status === 'CANCELLED') return true;
+    const expiryStr = found.subscription_ends_at || found.trial_ends_at;
+    if (!expiryStr) return false;
+    return new Date(expiryStr).getTime() <= Date.now();
+  }
+
+  submitRenewalRequest(orgId: string, utrRef: string, planTier: SubscriptionTier): boolean {
+    const cleanUtr = (utrRef || '').trim();
+    if (!orgId || !cleanUtr) return false;
+    try {
+      const raw = localStorage.getItem(this.STORAGE_KEY_RENEWALS);
+      const map = raw ? JSON.parse(raw) : {};
+      map[orgId] = {
+        utrRef: cleanUtr,
+        planTier,
+        requestedAt: new Date().toISOString()
+      };
+      localStorage.setItem(this.STORAGE_KEY_RENEWALS, JSON.stringify(map));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  getRenewalRequest(orgId: string): { utrRef: string; planTier: SubscriptionTier; requestedAt: string } | null {
+    try {
+      const raw = localStorage.getItem(this.STORAGE_KEY_RENEWALS);
+      if (!raw) return null;
+      const map = JSON.parse(raw);
+      return map[orgId] || null;
+    } catch {
+      return null;
+    }
+  }
+
+  clearRenewalRequest(orgId: string): void {
+    try {
+      const raw = localStorage.getItem(this.STORAGE_KEY_RENEWALS);
+      if (!raw) return;
+      const map = JSON.parse(raw);
+      delete map[orgId];
+      localStorage.setItem(this.STORAGE_KEY_RENEWALS, JSON.stringify(map));
+    } catch {}
+  }
+
+  activateForOneMonth(tenantId: string, tier?: SubscriptionTier): SaasTenantSummary | null {
+    const priceMap: Record<SubscriptionTier, number> = {
+      TRIAL: 0,
+      STARTER: 1499,
+      GROWTH: 2999,
+      ENTERPRISE: 4999
+    };
+
+    let activated: SaasTenantSummary | null = null;
+    const nextExpiry = new Date(Date.now() + 30 * 86400000).toISOString();
+
+    const list = this.tenantsSubject.value.map(t => {
+      if (t.id !== tenantId) return t;
+      const nextTier = tier && tier !== 'TRIAL' ? tier : (t.tier === 'TRIAL' ? 'STARTER' : t.tier);
+      activated = {
+        ...t,
+        tier: nextTier,
+        monthly_revenue: priceMap[nextTier],
+        is_active: true,
+        subscription_status: 'ACTIVE',
+        subscription_ends_at: nextExpiry,
+        updated_at: new Date().toISOString()
+      };
+      return activated;
+    });
+
+    if (!activated) return null;
+
+    this.clearRenewalRequest(tenantId);
+    this.tenantsSubject.next(list);
+    this.saveTenantsLocally(list);
+    this.saveTenantToSupabase(activated);
+
+    if (this.currentOrgId === tenantId) {
+      this.switchTenant(tenantId, false);
+    }
+
+    return activated;
   }
 
   updateTenant(

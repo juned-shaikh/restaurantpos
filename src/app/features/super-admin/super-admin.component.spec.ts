@@ -88,7 +88,13 @@ describe('SuperAdminComponent (SaaS Tenant Onboarding & Subscription Control)', 
       addTenant: jasmine.createSpy('addTenant'),
       switchTenant: jasmine.createSpy('switchTenant'),
       updateTenant: jasmine.createSpy('updateTenant').and.returnValue(mockTenants[0]),
-      deleteTenant: jasmine.createSpy('deleteTenant').and.returnValue(true)
+      deleteTenant: jasmine.createSpy('deleteTenant').and.returnValue(true),
+      getPlatformUpiId: jasmine.createSpy('getPlatformUpiId').and.returnValue('9800000000@upi'),
+      setPlatformUpiId: jasmine.createSpy('setPlatformUpiId'),
+      isSubscriptionExpired: jasmine.createSpy('isSubscriptionExpired').and.returnValue(false),
+      getSubscriptionDaysRemaining: jasmine.createSpy('getSubscriptionDaysRemaining').and.returnValue(25),
+      getRenewalRequest: jasmine.createSpy('getRenewalRequest').and.returnValue(null),
+      activateForOneMonth: jasmine.createSpy('activateForOneMonth').and.returnValue(mockTenants[0])
     };
 
     mockAuthService = {
@@ -364,5 +370,22 @@ describe('SuperAdminComponent (SaaS Tenant Onboarding & Subscription Control)', 
     component.openDeleteModal(mockTenants[2]);
     component.confirmDeleteTenant();
     expect(mockToastService.warning).toHaveBeenCalled();
+  });
+
+  it('should save platform UPI and activate expired/pending-renewal tenant for 1 month', () => {
+    component.platformUpiInput = '   ';
+    component.savePlatformUpi();
+    expect(mockToastService.warning).toHaveBeenCalled();
+    expect(mockTenantService.setPlatformUpiId).not.toHaveBeenCalled();
+
+    component.platformUpiInput = 'juned@upi';
+    component.savePlatformUpi();
+    expect(mockTenantService.setPlatformUpiId).toHaveBeenCalledWith('juned@upi');
+    expect(mockToastService.success).toHaveBeenCalled();
+
+    mockTenantService.getRenewalRequest.and.returnValue({ utrRef: 'UTR111', planTier: 'ENTERPRISE', requestedAt: '2026-11-30' });
+    component.activateOneMonth(mockTenants[2]);
+    expect(mockTenantService.activateForOneMonth).toHaveBeenCalledWith('org-3', 'ENTERPRISE');
+    expect(mockToastService.success).toHaveBeenCalled();
   });
 });

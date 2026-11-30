@@ -4,6 +4,9 @@ import { Subscription } from 'rxjs';
 import { filter } from 'rxjs/operators';
 import { RealtimeSyncService } from './core/services/realtime-sync.service';
 import { SecurityService, SecurityApprovalRequest } from './core/services/security.service';
+import { TenantService } from './core/services/tenant.service';
+import { AuthService } from './core/services/auth.service';
+import { SubscriptionTier } from './core/models/tenant.model';
 
 @Component({
   selector: 'app-root',
@@ -17,12 +20,19 @@ export class AppComponent implements OnInit, OnDestroy {
   approvalRequest: SecurityApprovalRequest | null = null;
   enteredPin: string = '';
   pinError: string = '';
+  renewalUtr: string = '';
+  renewalTier: SubscriptionTier = 'GROWTH';
+  renewalSubmitted: boolean = false;
+  renewalError: string = '';
+  showRenewModal: boolean = false;
   private subs = new Subscription();
 
   constructor(
     private realtimeSync: RealtimeSyncService,
     private router: Router,
-    public securityService: SecurityService
+    public securityService: SecurityService,
+    public tenantService: TenantService,
+    public authService: AuthService
   ) {}
 
   ngOnInit(): void {
@@ -97,5 +107,53 @@ export class AppComponent implements OnInit, OnDestroy {
     this.securityService.cancelApprovalRequest();
     this.enteredPin = '';
     this.pinError = '';
+  }
+
+  get subscriptionDaysLeft(): number {
+    return this.tenantService?.getSubscriptionDaysRemaining?.() ?? 30;
+  }
+
+  get showRenewalLock(): boolean {
+    if (!this.authService?.isAuthenticated || this.authService?.isSuperAdmin || this.isAuthPage) {
+      return false;
+    }
+    return this.tenantService?.isSubscriptionExpired?.() === true;
+  }
+
+  get showExpiringWarning(): boolean {
+    if (!this.authService?.isAuthenticated || this.authService?.isSuperAdmin || this.isAuthPage || this.showRenewalLock) {
+      return false;
+    }
+    const days = this.subscriptionDaysLeft;
+    return days >= 1 && days <= 5;
+  }
+
+  get isOwnerUser(): boolean {
+    return this.authService?.currentUser?.role === 'ORG_ADMIN';
+  }
+
+  get platformUpiId(): string {
+    return this.tenantService?.getPlatformUpiId?.() || '9800000000@upi';
+  }
+
+  submitRenewalUtr(): void {
+    this.renewalError = '';
+    const orgId = this.tenantService?.currentOrg?.id;
+    if (!orgId) return;
+    if (!this.renewalUtr.trim()) {
+      this.renewalError = 'Please enter your UPI Transaction / UTR reference number.';
+      return;
+    }
+    const ok = this.tenantService.submitRenewalRequest(orgId, this.renewalUtr.trim(), this.renewalTier);
+    if (ok) {
+      this.renewalSubmitted = true;
+      this.renewalUtr = '';
+    }
+  }
+
+  async logoutExpiredSession(): Promise<void> {
+    await this.authService.logout();
+    this.showRenewModal = false;
+    this.router.navigate(['/login']);
   }
 }
