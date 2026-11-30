@@ -108,4 +108,40 @@ describe('TenantService (Multi-Tenant Isolation & Feature Flags)', () => {
     service.setActiveBranch('non-existent-branch');
     expect(service.activeBranch.id).toBe('branch-01');
   });
+
+  it('should updateTenant, check isTenantActive, and deleteTenant with org-default guard', () => {
+    const t = makeTenant('org-manage', 'Manage Cafe');
+    service.addTenant(t);
+    expect(service.isTenantActive('org-manage')).toBeTrue();
+    expect(service.isTenantActive('')).toBeTrue();
+
+    // Update tier + extend expiry + max_branches
+    const updated = service.updateTenant('org-manage', {
+      tier: 'ENTERPRISE',
+      max_branches: 8,
+      extendDays: 30,
+      city: 'Delhi'
+    });
+    expect(updated?.tier).toBe('ENTERPRISE');
+    expect(updated?.monthly_revenue).toBe(4999);
+    expect(updated?.max_branches).toBe(8);
+    expect(updated?.city).toBe('Delhi');
+    expect(updated?.subscription_ends_at).toBeTruthy();
+
+    // Update unknown tenant returns null
+    expect(service.updateTenant('unknown-org', { tier: 'STARTER' })).toBeNull();
+
+    // Suspend marks isTenantActive false
+    service.toggleTenantStatus('org-manage');
+    expect(service.isTenantActive('org-manage')).toBeFalse();
+
+    // Negative: cannot delete org-default or unknown tenant
+    expect(service.deleteTenant('org-default')).toBeFalse();
+    expect(service.deleteTenant('unknown-org')).toBeFalse();
+
+    // Positive: delete tenant switches away if currently active
+    service.switchTenant('org-manage');
+    expect(service.deleteTenant('org-manage')).toBeTrue();
+    expect(service.currentOrgId).not.toBe('org-manage');
+  });
 });

@@ -165,4 +165,25 @@ describe('AuthService (Multi-Tenant Auth, PIN Verification & Session)', () => {
     expect(service.isSuperAdmin).toBeTrue();
     expect(service.hasRole('ACCOUNTANT')).toBeTrue(); // SUPER_ADMIN bypasses role check
   });
+
+  it('should block login for suspended tenants and reset owner credentials', async () => {
+    await service.registerUser({ ...activeStaff, id: 'u-owner', role: 'ORG_ADMIN', email: 'owner@cafe.in', phone: '9820012345', organization_id: 'org-susp' }, 'OldPass#1');
+
+    // Reset owner credentials (password + 4-digit PIN)
+    expect(await service.resetTenantOwnerCredentials('', 'owner@cafe.in', 'Pass', '1234')).toBeFalse();
+    expect(await service.resetTenantOwnerCredentials('org-susp', 'owner@cafe.in', 'NewPass#2', '5678')).toBeTrue();
+    expect(localStorage.getItem('orderrestro_manager_pin_org-susp')).toBe('5678');
+
+    // Suspended tenant blocks ORG_ADMIN login
+    mockTenantService.isTenantActive = jasmine.createSpy('isTenantActive').and.returnValue(false);
+    const blocked = await service.loginWithCredentials('owner@cafe.in', '5678');
+    expect(blocked.success).toBeFalse();
+    expect(blocked.message).toContain('suspended');
+
+    // Active tenant allows login with newly reset PIN
+    mockTenantService.isTenantActive.and.returnValue(true);
+    const allowed = await service.loginWithCredentials('owner@cafe.in', '5678');
+    expect(allowed.success).toBeTrue();
+    expect(allowed.role).toBe('ORG_ADMIN');
+  });
 });

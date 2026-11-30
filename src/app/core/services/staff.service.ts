@@ -462,7 +462,9 @@ export class StaffService {
 
     const pin = updates.manager_pin || currentStaff.manager_pin || currentStaff.pin || '';
     const salary = Number(updates.monthly_salary) || currentStaff.monthly_salary || 16000;
-    const validEmail = `${cleanPhone}@pos.local`;
+    const validEmail = (currentStaff.email && !currentStaff.email.endsWith('@pos.local'))
+      ? currentStaff.email
+      : `${cleanPhone}@pos.local`;
 
     const updatedUser: AppUser = {
       ...currentStaff,

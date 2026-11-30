@@ -265,7 +265,7 @@
             Physically count bills and coins in the till to verify against recorded POS sales and cash expenses.
           </p>
         </div>
-        <button class="btn btn-xs btn-secondary" (click)="syncFromLivePos()" title="Re-sync with latest POS orders and cash expenses">
+        <button class="btn btn-xs btn-secondary" style="white-space: nowrap; flex-shrink: 0;" (click)="syncFromLivePos()" title="Re-sync with latest POS orders and cash expenses">
           <i class="ri-refresh-line"></i> Re-Sync POS Data
         </button>
       </div>
@@ -362,6 +362,12 @@
             </tr>
           </thead>
           <tbody>
+            <tr *ngIf="cashClosings.length === 0">
+              <td colspan="5" style="text-align: center; padding: 28px 12px; color: var(--text-muted); font-size: 13px;">
+                <i class="ri-inbox-archive-line" style="font-size: 22px; display: block; margin-bottom: 6px; color: #94A3B8;"></i>
+                No day-end cash closings recorded yet. Submit your first shift reconciliation on the left.
+              </td>
+            </tr>
             <tr *ngFor="let c of cashClosings">
               <td><b>{{ c.closing_date }}</b></td>
               <td>₹{{ c.expected_drawer_cash | number:'1.2-2' }}</td>

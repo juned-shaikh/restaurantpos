@@ -211,6 +211,10 @@ export class AuthService {
           }
 
           const role = (dbUser?.role as UserRole) || (authData.user.user_metadata?.['role'] as UserRole) || 'CASHIER';
+          const userOrgId = dbUser?.organization_id || authData.user.user_metadata?.['organization_id'] || 'org-default';
+          if (role !== 'SUPER_ADMIN' && this.tenantService?.isTenantActive?.(userOrgId) === false) {
+            return { success: false, message: 'This restaurant account is suspended. Please contact platform support.' };
+          }
           const user: AppUser = {
             id: dbUser?.id || authData.user.id,
             organization_id: dbUser?.organization_id || authData.user.user_metadata?.['organization_id'] || 'org-default',
@@ -245,10 +249,21 @@ export class AuthService {
         const activeOrgId = this.tenantService?.currentOrg?.id || '';
         // Try verifying 4-digit PIN against server RPC (requires valid phone or email identifier)
         if (/^\d{4}$/.test(pwd) && (cleanPhone.length >= 8 || identifier.includes('@'))) {
-          const { data: rpcUser, error: rpcError } = await this.supabaseService.rpc('authenticate_staff_pin', {
-            p_pin: pwd,
-            p_org_id: activeOrgId
-          });
+          const orgCandidates = Array.from(new Set([activeOrgId, 'org-default', '']));
+          let rpcUser: any = null;
+          let rpcError: any = null;
+
+          for (const orgCandidate of orgCandidates) {
+            const rpcRes = await this.supabaseService.rpc('authenticate_staff_pin', {
+              p_pin: pwd,
+              p_org_id: orgCandidate
+            });
+            rpcUser = rpcRes.data;
+            rpcError = rpcRes.error;
+            if (!rpcError && rpcUser && (Array.isArray(rpcUser) ? rpcUser.length > 0 : !!rpcUser.id)) {
+              break;
+            }
+          }
 
           if (!rpcError && rpcUser && (Array.isArray(rpcUser) ? rpcUser.length > 0 : !!rpcUser.id)) {
             const matched = Array.isArray(rpcUser) ? rpcUser[0] : rpcUser;
@@ -258,14 +273,19 @@ export class AuthService {
             const emailMatches = matched.email && matched.email.toLowerCase() === identifier;
 
             if (phoneMatches || emailMatches) {
+              const matchedRole = (matched.role as UserRole) || 'WAITER';
+              const matchedOrgId = matched.organization_id || activeOrgId || 'org-default';
+              if (matchedRole !== 'SUPER_ADMIN' && this.tenantService?.isTenantActive?.(matchedOrgId) === false) {
+                return { success: false, message: 'This restaurant account is suspended. Please contact platform support.' };
+              }
               const staffUser: AppUser = {
                 id: matched.id,
-                organization_id: matched.organization_id || activeOrgId || 'org-default',
+                organization_id: matchedOrgId,
                 branch_id: matched.branch_id || 'branch-01',
                 full_name: matched.full_name || 'Staff Member',
                 email: matched.email || '',
                 phone: matched.phone || '',
-                role: (matched.role as UserRole) || 'WAITER',
+                role: matchedRole,
                 hourly_rate: Number(matched.hourly_rate) || 0,
                 is_active: true,
                 last_login_at: new Date().toISOString(),
@@ -283,47 +303,62 @@ export class AuthService {
 
       // 2b. Cloud app_users lookup by Email or Phone (handles accounts created in app_users without Supabase Auth or shared 4-digit PINs)
       try {
-        let matchedDbUser: any = null;
+        let candidateRows: any[] = [];
         if (identifier.includes('@')) {
-          const { data: emailRows } = await this.supabaseService
+          const { data: emailRows, error: emailErr } = await this.supabaseService
             .from('app_users')
             .select('*')
             .ilike('email', identifier)
-            .limit(1);
+            .limit(10);
+          if (emailErr) {
+            console.warn('⚠️ [AuthService] app_users email lookup error:', emailErr.message || emailErr);
+          }
           if (emailRows && emailRows.length > 0) {
-            matchedDbUser = emailRows[0];
+            candidateRows = emailRows;
           }
         } else if (cleanPhone.length >= 8) {
-          const { data: phoneRows } = await this.supabaseService
+          const { data: phoneRows, error: phoneErr } = await this.supabaseService
             .from('app_users')
             .select('*')
             .ilike('phone', `%${cleanPhone.slice(-10)}%`)
-            .limit(1);
+            .limit(10);
+          if (phoneErr) {
+            console.warn('⚠️ [AuthService] app_users phone lookup error:', phoneErr.message || phoneErr);
+          }
           if (phoneRows && phoneRows.length > 0) {
-            matchedDbUser = phoneRows[0];
+            candidateRows = phoneRows;
           }
         }
 
-        if (matchedDbUser && matchedDbUser.is_active !== false) {
-          const pwdHash = await this.sha256Hex(pwd);
-          const storedPwd = String(matchedDbUser.password || '').trim();
-          const storedPin = String(matchedDbUser.pin || '').trim();
-          const storedManagerPin = String(matchedDbUser.manager_pin || '').trim();
-
-          const isMatch =
+        const pwdHash = await this.sha256Hex(pwd);
+        const matchedDbUser = candidateRows.find(u => {
+          if (!u || u.is_active === false) return false;
+          const storedPwd = String(u.password || '').trim();
+          const storedPin = String(u.pin || '').trim();
+          const storedPinCode = String(u.pin_code || '').trim();
+          const storedManagerPin = String(u.manager_pin || '').trim();
+          return (
             (storedPwd && (storedPwd === pwd || storedPwd.toLowerCase() === pwdHash)) ||
             (storedPin && storedPin === pwd) ||
-            (storedManagerPin && storedManagerPin === pwd);
+            (storedPinCode && storedPinCode === pwd) ||
+            (storedManagerPin && storedManagerPin === pwd)
+          );
+        });
 
-          if (isMatch) {
+        if (matchedDbUser) {
+            const dbRole = (matchedDbUser.role as UserRole) || 'CASHIER';
+            const dbOrgId = matchedDbUser.organization_id || 'org-default';
+            if (dbRole !== 'SUPER_ADMIN' && this.tenantService?.isTenantActive?.(dbOrgId) === false) {
+              return { success: false, message: 'This restaurant account is suspended. Please contact platform support.' };
+            }
             const dbStaffUser: AppUser = {
               id: matchedDbUser.id,
-              organization_id: matchedDbUser.organization_id || 'org-default',
+              organization_id: dbOrgId,
               branch_id: matchedDbUser.branch_id || 'branch-01',
               full_name: matchedDbUser.full_name || identifier.split('@')[0] || 'User',
               email: matchedDbUser.email || '',
               phone: matchedDbUser.phone || '',
-              role: (matchedDbUser.role as UserRole) || 'CASHIER',
+              role: dbRole,
               hourly_rate: Number(matchedDbUser.hourly_rate) || 0,
               is_active: true,
               last_login_at: new Date().toISOString(),
@@ -338,7 +373,6 @@ export class AuthService {
             } catch {}
 
             return { success: true, role: dbStaffUser.role, route: this.getDefaultRoute(dbStaffUser.role) };
-          }
         }
       } catch (dbErr) {
         console.warn('⚠️ [AuthService] Cloud app_users lookup notice:', dbErr);
@@ -361,7 +395,42 @@ export class AuthService {
         });
 
         if (matched) {
+          if (matched.role !== 'SUPER_ADMIN' && this.tenantService?.isTenantActive?.(matched.organization_id) === false) {
+            return { success: false, message: 'This restaurant account is suspended. Please contact platform support.' };
+          }
           const user: AppUser = { ...matched, last_login_at: new Date().toISOString() };
+          this.setSessionUser(user);
+          return { success: true, role: user.role, route: this.getDefaultRoute(user.role) };
+        }
+      }
+
+      // Also check registered users cache (v3/v2) for accounts like SUPER_ADMIN/ORG_ADMIN
+      for (const regKey of [this.REGISTERED_USERS_KEY, 'orderrestro_registered_users_v2']) {
+        const regRaw = localStorage.getItem(regKey);
+        if (!regRaw) continue;
+        const regList: any[] = JSON.parse(regRaw);
+        const pwdHash = await this.sha256Hex(pwd);
+        const regMatch = regList.find(entry => {
+          const u: AppUser | undefined = entry?.user;
+          if (!u || !u.is_active) return false;
+          const uEmail = u.email?.toLowerCase();
+          const uPhone = (u.phone || '').replace(/[\s\-\(\)\+]/g, '');
+          const idMatch = uEmail === identifier || (cleanPhone.length >= 8 && uPhone.includes(cleanPhone));
+          if (!idMatch) return false;
+          const configuredMgrPin = u.organization_id ? localStorage.getItem(`orderrestro_manager_pin_${u.organization_id}`) : null;
+          return (
+            (u.manager_pin && u.manager_pin === pwd) ||
+            (u.pin && u.pin === pwd) ||
+            (entry.passwordPlain && entry.passwordPlain === pwd) ||
+            (entry.passwordHash && (entry.passwordHash === pwd || entry.passwordHash === pwdHash)) ||
+            (['SUPER_ADMIN', 'ORG_ADMIN', 'BRANCH_MANAGER'].includes(u.role) && configuredMgrPin === pwd)
+          );
+        });
+        if (regMatch?.user) {
+          if (regMatch.user.role !== 'SUPER_ADMIN' && this.tenantService?.isTenantActive?.(regMatch.user.organization_id) === false) {
+            return { success: false, message: 'This restaurant account is suspended. Please contact platform support.' };
+          }
+          const user: AppUser = { ...regMatch.user, last_login_at: new Date().toISOString() };
           this.setSessionUser(user);
           return { success: true, role: user.role, route: this.getDefaultRoute(user.role) };
         }
@@ -585,6 +654,74 @@ export class AuthService {
       full_name: name
     };
     this.setSessionUser(updated);
+  }
+
+  async resetTenantOwnerCredentials(
+    orgId: string,
+    ownerEmail: string,
+    newPassword: string,
+    newPin: string
+  ): Promise<boolean> {
+    if (!orgId || !newPassword || !newPin) return false;
+    const cleanEmail = (ownerEmail || '').trim().toLowerCase();
+    const pwdHash = await this.sha256Hex(newPassword);
+
+    // 1. Update local registered users cache (v3 & v2)
+    try {
+      for (const regKey of [this.REGISTERED_USERS_KEY, 'orderrestro_registered_users_v2']) {
+        const raw = localStorage.getItem(regKey);
+        if (!raw) continue;
+        const list: any[] = JSON.parse(raw);
+        const updated = list.map(entry => {
+          const u = entry?.user;
+          if (!u) return entry;
+          const matchesOrgAndRole = u.organization_id === orgId && u.role === 'ORG_ADMIN';
+          const matchesEmail = cleanEmail && u.email?.toLowerCase() === cleanEmail;
+          if (matchesOrgAndRole || matchesEmail) {
+            return {
+              ...entry,
+              user: { ...u, pin: newPin, manager_pin: newPin },
+              passwordPlain: newPassword,
+              passwordHash: pwdHash || newPassword
+            };
+          }
+          return entry;
+        });
+        localStorage.setItem(regKey, JSON.stringify(updated));
+      }
+
+      // 2. Update local staff roster & manager PIN override for that org
+      const staffKey = `orderrestro_staff_members_${orgId}`;
+      const staffRaw = localStorage.getItem(staffKey);
+      if (staffRaw) {
+        const staffList: AppUser[] = JSON.parse(staffRaw);
+        const updatedStaff = staffList.map(s =>
+          (s.role === 'ORG_ADMIN' || (cleanEmail && s.email?.toLowerCase() === cleanEmail))
+            ? { ...s, pin: newPin, manager_pin: newPin }
+            : s
+        );
+        localStorage.setItem(staffKey, JSON.stringify(updatedStaff));
+      }
+      localStorage.setItem(`orderrestro_manager_pin_${orgId}`, newPin);
+    } catch {}
+
+    // 3. Sync updated credentials to Supabase app_users
+    if (this.supabaseService.client) {
+      try {
+        await this.supabaseService.from('app_users')
+          .update({
+            password: newPassword,
+            pin: newPin,
+            manager_pin: newPin
+          })
+          .eq('organization_id', orgId)
+          .eq('role', 'ORG_ADMIN');
+      } catch (e) {
+        console.warn('⚠️ [AuthService] Could not reset owner credentials in Supabase:', e);
+      }
+    }
+
+    return true;
   }
 
   private async sha256Hex(value: string): Promise<string> {

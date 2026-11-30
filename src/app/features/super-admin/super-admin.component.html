@@ -45,9 +45,29 @@
 
   <!-- Cafe Clients Directory -->
   <div class="card client-table-card">
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
-      <h3>Registered Cafe Clients (Tenants)</h3>
-      <span style="font-size: 12px; color: var(--text-muted);">Real-time Multi-Tenant Isolation Active (Auto-Saved)</span>
+    <div class="directory-toolbar">
+      <div>
+        <h3 style="margin: 0;">Registered Cafe Clients (Tenants)</h3>
+        <span style="font-size: 12px; color: var(--text-muted);">Real-time Multi-Tenant Isolation Active ({{ filteredTenants.length }} shown)</span>
+      </div>
+
+      <div class="directory-controls">
+        <div class="search-input-wrap">
+          <i class="ri-search-line"></i>
+          <input
+            type="text"
+            class="form-control"
+            [(ngModel)]="searchQuery"
+            placeholder="Search cafe, owner, email, city..."
+          >
+        </div>
+        <div class="filter-pills">
+          <button type="button" class="filter-pill-btn" [class.active]="statusFilter === 'ALL'" (click)="statusFilter = 'ALL'">All</button>
+          <button type="button" class="filter-pill-btn" [class.active]="statusFilter === 'ACTIVE'" (click)="statusFilter = 'ACTIVE'">Active</button>
+          <button type="button" class="filter-pill-btn" [class.active]="statusFilter === 'TRIAL'" (click)="statusFilter = 'TRIAL'">Trial</button>
+          <button type="button" class="filter-pill-btn" [class.active]="statusFilter === 'SUSPENDED'" (click)="statusFilter = 'SUSPENDED'">Suspended</button>
+        </div>
+      </div>
     </div>
 
     <div class="table-responsive">
@@ -62,15 +82,15 @@
             <th>Monthly Fee</th>
             <th>Renewal / Expiry</th>
             <th>Status</th>
-            <th>Action</th>
+            <th>Actions</th>
           </tr>
         </thead>
         <tbody>
-          <tr *ngFor="let t of tenants">
-            <td>
+          <tr *ngFor="let t of filteredTenants">
+            <td class="tenant-brand-cell">
               <b>{{ t.name }}</b>
-              <div style="font-size: 11px; color: var(--text-dim); font-family: 'JetBrains Mono', monospace;">
-                subdomain: {{ t.slug }}.yourapp.com
+              <div class="subdomain-text">
+                {{ t.slug }}.yourapp.com
               </div>
             </td>
             <td>
@@ -87,7 +107,7 @@
             </td>
             <td><b style="color: var(--success); font-size: 14px;">₹{{ t.monthly_revenue | number:'1.0-0' }}/mo</b></td>
             <td>
-              <span style="font-size: 12px;">
+              <span style="font-size: 12px; white-space: nowrap;">
                 {{ getTenantExpiry(t) | date:'mediumDate' }}
               </span>
             </td>
@@ -97,14 +117,51 @@
               </span>
             </td>
             <td>
-              <button
-                class="btn btn-sm"
-                [class.btn-danger]="t.is_active"
-                [class.btn-success]="!t.is_active"
-                (click)="toggleTenantStatus(t)"
-              >
-                {{ t.is_active ? 'Suspend' : 'Activate' }}
-              </button>
+              <div class="tenant-actions-bar">
+                <button
+                  type="button"
+                  class="action-pos-btn"
+                  (click)="openTenantPos(t)"
+                  title="Switch into this cafe's POS"
+                >
+                  <i class="ri-store-2-line"></i> Open POS
+                </button>
+                <button
+                  type="button"
+                  class="action-icon-btn"
+                  (click)="openEditModal(t)"
+                  title="Edit plan, branches, or extend expiry"
+                >
+                  <i class="ri-edit-line"></i>
+                </button>
+                <button
+                  type="button"
+                  class="action-icon-btn"
+                  (click)="openResetCredsModal(t)"
+                  title="Reset owner password and PIN"
+                >
+                  <i class="ri-key-2-line"></i>
+                </button>
+                <button
+                  type="button"
+                  class="action-icon-btn"
+                  [class.warn]="t.is_active"
+                  [class.success]="!t.is_active"
+                  (click)="toggleTenantStatus(t)"
+                  [title]="t.is_active ? 'Suspend Cafe' : 'Activate Cafe'"
+                >
+                  <i [class]="t.is_active ? 'ri-pause-circle-line' : 'ri-play-circle-line'"></i>
+                </button>
+                <button
+                  *ngIf="t.id !== 'org-default'"
+                  type="button"
+                  class="action-icon-btn danger"
+                  (click)="openDeleteModal(t)"
+                  title="Delete cafe client"
+                >
+                  <i class="ri-delete-bin-line"></i>
+                </button>
+              </div>
             </td>
           </tr>
         </tbody>
@@ -114,12 +171,17 @@
 </div>
 
 <!-- Onboard New Cafe Client Modal -->
-<div class="modal-overlay" *ngIf="showOnboardModal">
-  <div class="modal-content" style="max-width: 550px;">
-    <h3>Onboard New Cafe Enterprise (Tenant)</h3>
-    <p style="color: var(--text-muted); font-size: 12px; margin-bottom: 16px;">
-      Creates a new isolated organization in PostgreSQL with instant branch & owner login credentials.
-    </p>
+<div class="modal-overlay" *ngIf="showOnboardModal" (click)="showOnboardModal = false">
+  <div class="modal-content" style="max-width: 560px;" (click)="$event.stopPropagation()">
+    <div class="modal-header-bar">
+      <div>
+        <h3>Onboard New Cafe Enterprise</h3>
+        <p>Creates an isolated tenant with branch and owner login credentials.</p>
+      </div>
+      <button type="button" class="modal-close-btn" (click)="showOnboardModal = false" title="Close">
+        <i class="ri-close-line"></i>
+      </button>
+    </div>
 
     <div class="form-group">
       <label class="form-label">Cafe / Restaurant Business Name</label>
@@ -218,9 +280,9 @@
       </small>
     </div>
 
-    <div style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 20px;">
-      <button class="btn btn-secondary" (click)="showOnboardModal = false">Cancel</button>
-      <button class="btn btn-primary btn-lg" (click)="onboardNewCafe()">
+    <div class="modal-footer-bar">
+      <button type="button" class="btn btn-secondary" (click)="showOnboardModal = false">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="onboardNewCafe()">
         <i class="ri-rocket-line" style="margin-right: 6px;"></i> Provision Cafe & Generate Instance
       </button>
     </div>
@@ -296,6 +358,81 @@
           <i class="ri-arrow-right-line"></i> Open This Restaurant
         </button>
       </div>
+    </div>
+  </div>
+</div>
+
+<!-- Edit Plan / Extend Expiry Modal -->
+<div class="modal-overlay" *ngIf="showEditModal && editingTenant">
+  <div class="modal-content" style="max-width: 480px;">
+    <h3>Edit Subscription — {{ editingTenant.name }}</h3>
+    <div class="form-group">
+      <label class="form-label">Subscription Plan</label>
+      <app-custom-select [options]="tierOptions" [(ngModel)]="editTier"></app-custom-select>
+    </div>
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+      <div class="form-group">
+        <label class="form-label">Max Branches</label>
+        <input type="number" min="1" max="50" class="form-control" [(ngModel)]="editMaxBranches">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Extend Expiry (Days)</label>
+        <input type="number" min="0" max="3650" class="form-control" [(ngModel)]="editExtendDays" placeholder="0 = unchanged">
+      </div>
+    </div>
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+      <div class="form-group">
+        <label class="form-label">Owner Name</label>
+        <input class="form-control" [(ngModel)]="editOwnerName">
+      </div>
+      <div class="form-group">
+        <label class="form-label">City</label>
+        <input class="form-control" [(ngModel)]="editCity">
+      </div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Owner Phone</label>
+      <input class="form-control" [(ngModel)]="editOwnerPhone">
+    </div>
+    <div style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px;">
+      <button class="btn btn-secondary" (click)="showEditModal = false">Cancel</button>
+      <button class="btn btn-primary" (click)="saveTenantEdits()">Save Changes</button>
+    </div>
+  </div>
+</div>
+
+<!-- Reset Owner Credentials Modal -->
+<div class="modal-overlay" *ngIf="showResetCredsModal && resetTargetTenant">
+  <div class="modal-content" style="max-width: 440px;">
+    <h3>Reset Owner Credentials — {{ resetTargetTenant.name }}</h3>
+    <p style="font-size: 12px; color: var(--text-muted); margin-bottom: 12px;">
+      Sets a new login password and 4-digit Manager PIN for {{ resetTargetTenant.owner_email }}.
+    </p>
+    <div class="form-group">
+      <label class="form-label">New Password</label>
+      <input class="form-control" [(ngModel)]="resetPassword" style="font-family: monospace;">
+    </div>
+    <div class="form-group">
+      <label class="form-label">New 4-Digit PIN</label>
+      <input class="form-control" maxlength="4" [(ngModel)]="resetPin" style="font-family: monospace;">
+    </div>
+    <div style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px;">
+      <button class="btn btn-secondary" (click)="showResetCredsModal = false">Cancel</button>
+      <button class="btn btn-primary" (click)="confirmResetCredentials()">Reset & Show Credentials</button>
+    </div>
+  </div>
+</div>
+
+<!-- Delete Tenant Confirmation Modal -->
+<div class="modal-overlay" *ngIf="showDeleteModal && deleteTargetTenant">
+  <div class="modal-content" style="max-width: 420px; border-top: 4px solid #DC2626;">
+    <h3>Delete Cafe Client?</h3>
+    <p style="font-size: 13px; color: var(--text-muted);">
+      Are you sure you want to remove <b>{{ deleteTargetTenant.name }}</b>? This action removes the tenant from the active SaaS directory.
+    </p>
+    <div style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 18px;">
+      <button class="btn btn-secondary" (click)="showDeleteModal = false">Cancel</button>
+      <button class="btn btn-danger" (click)="confirmDeleteTenant()">Delete Tenant</button>
     </div>
   </div>
 </div>

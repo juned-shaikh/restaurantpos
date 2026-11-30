@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { BehaviorSubject, Observable } from 'rxjs';
-import { Organization, Branch, BranchFeatureFlags, SaasTenantSummary } from '../models/tenant.model';
+import { Organization, Branch, BranchFeatureFlags, SaasTenantSummary, SubscriptionTier } from '../models/tenant.model';
 import { SupabaseService } from './supabase.service';
 
 @Injectable({
@@ -288,6 +288,107 @@ export class TenantService {
     if (changed) {
       this.saveTenantToSupabase(changed);
     }
+  }
+
+  isTenantActive(orgId: string): boolean {
+    if (!orgId) return true;
+    const found = this.tenantsSubject.value.find(t => t.id === orgId);
+    return found ? found.is_active !== false : true;
+  }
+
+  updateTenant(
+    tenantId: string,
+    updates: {
+      tier?: SubscriptionTier;
+      max_branches?: number;
+      extendDays?: number;
+      city?: string;
+      owner_name?: string;
+      owner_phone?: string;
+    }
+  ): SaasTenantSummary | null {
+    const priceMap: Record<SubscriptionTier, number> = {
+      TRIAL: 0,
+      STARTER: 1499,
+      GROWTH: 2999,
+      ENTERPRISE: 4999
+    };
+
+    let updatedTenant: SaasTenantSummary | null = null;
+    const list = this.tenantsSubject.value.map(t => {
+      if (t.id !== tenantId) return t;
+
+      const nextTier = updates.tier ?? t.tier;
+      const nextRevenue = updates.tier ? priceMap[nextTier] : t.monthly_revenue;
+      const nextMaxBranches = updates.max_branches !== undefined
+        ? Math.max(1, Number(updates.max_branches) || 1)
+        : t.max_branches;
+
+      let nextSubEnds = t.subscription_ends_at;
+      let nextTrialEnds = t.trial_ends_at;
+      const extendDays = Number(updates.extendDays) || 0;
+      if (extendDays > 0) {
+        const currentExpiryStr = nextTier === 'TRIAL' ? t.trial_ends_at : t.subscription_ends_at;
+        const baseMs = currentExpiryStr ? Math.max(new Date(currentExpiryStr).getTime(), Date.now()) : Date.now();
+        const extendedIso = new Date(baseMs + extendDays * 86400000).toISOString();
+        if (nextTier === 'TRIAL') {
+          nextTrialEnds = extendedIso;
+        } else {
+          nextSubEnds = extendedIso;
+        }
+      } else if (updates.tier && updates.tier !== 'TRIAL' && !nextSubEnds) {
+        nextSubEnds = new Date(Date.now() + 30 * 86400000).toISOString();
+      }
+
+      updatedTenant = {
+        ...t,
+        tier: nextTier,
+        monthly_revenue: nextRevenue,
+        max_branches: nextMaxBranches,
+        subscription_ends_at: nextSubEnds,
+        trial_ends_at: nextTrialEnds,
+        city: updates.city !== undefined ? updates.city.trim() || t.city : t.city,
+        owner_name: updates.owner_name !== undefined ? updates.owner_name.trim() || t.owner_name : t.owner_name,
+        owner_phone: updates.owner_phone !== undefined ? updates.owner_phone.trim() || t.owner_phone : t.owner_phone,
+        updated_at: new Date().toISOString()
+      };
+      return updatedTenant;
+    });
+
+    if (!updatedTenant) return null;
+
+    this.tenantsSubject.next(list);
+    this.saveTenantsLocally(list);
+    this.saveTenantToSupabase(updatedTenant);
+
+    if (this.currentOrgId === tenantId) {
+      this.switchTenant(tenantId, false);
+    }
+
+    return updatedTenant;
+  }
+
+  deleteTenant(tenantId: string): boolean {
+    if (!tenantId || tenantId === 'org-default') return false;
+    const exists = this.tenantsSubject.value.some(t => t.id === tenantId);
+    if (!exists) return false;
+
+    const remaining = this.tenantsSubject.value.filter(t => t.id !== tenantId);
+    this.tenantsSubject.next(remaining);
+    this.saveTenantsLocally(remaining);
+
+    if (this.supabaseService.client) {
+      try {
+        this.supabaseService.from('organizations').delete().eq('id', tenantId).then().catch();
+      } catch {}
+    }
+
+    if (this.currentOrgId === tenantId) {
+      const fallbackId = remaining[0]?.id || 'org-default';
+      this.switchTenant(fallbackId);
+    }
+
+    return true;
   }
 
   setActiveBranch(branchId: string): void {

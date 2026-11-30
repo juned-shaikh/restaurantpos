@@ -23,7 +23,29 @@ export class SuperAdminComponent implements OnInit, OnDestroy {
 
   // Tenants List (Persistent via TenantService)
   tenants: SaasTenantSummary[] = [];
+  searchQuery: string = '';
+  statusFilter: 'ALL' | 'ACTIVE' | 'SUSPENDED' | 'TRIAL' = 'ALL';
   private subs = new Subscription();
+
+  // Edit Tenant / Plan Modal State
+  showEditModal = false;
+  editingTenant: SaasTenantSummary | null = null;
+  editTier: SubscriptionTier = 'GROWTH';
+  editMaxBranches = 1;
+  editExtendDays = 0;
+  editCity = '';
+  editOwnerName = '';
+  editOwnerPhone = '';
+
+  // Reset Owner Credentials Modal State
+  showResetCredsModal = false;
+  resetTargetTenant: SaasTenantSummary | null = null;
+  resetPassword = '';
+  resetPin = '';
+
+  // Delete Tenant Confirmation Modal State
+  showDeleteModal = false;
+  deleteTargetTenant: SaasTenantSummary | null = null;
 
   // Onboard Modal State
   showOnboardModal = false;
@@ -241,5 +263,120 @@ _Please keep your credentials safe and bookmark the portal link._`;
 
   getTenantExpiry(t: SaasTenantSummary): string | undefined {
     return t.subscription_ends_at || t.trial_ends_at;
+  }
+
+  get filteredTenants(): SaasTenantSummary[] {
+    const q = this.searchQuery.trim().toLowerCase();
+    return this.tenants.filter(t => {
+      const matchesFilter =
+        this.statusFilter === 'ALL' ||
+        (this.statusFilter === 'ACTIVE' && t.is_active) ||
+        (this.statusFilter === 'SUSPENDED' && !t.is_active) ||
+        (this.statusFilter === 'TRIAL' && t.tier === 'TRIAL');
+      if (!matchesFilter) return false;
+      if (!q) return true;
+      return (
+        t.name.toLowerCase().includes(q) ||
+        (t.owner_name || '').toLowerCase().includes(q) ||
+        (t.owner_email || '').toLowerCase().includes(q) ||
+        (t.owner_phone || '').toLowerCase().includes(q) ||
+        (t.city || '').toLowerCase().includes(q)
+      );
+    });
+  }
+
+  openTenantPos(tenant: SaasTenantSummary): void {
+    this.tenantService.switchTenant(tenant.id);
+    this.toast.info(`Switched into ${tenant.name}`, 'Tenant Active');
+    this.router.navigate(['/orders']);
+  }
+
+  openEditModal(tenant: SaasTenantSummary): void {
+    this.editingTenant = tenant;
+    this.editTier = tenant.tier;
+    this.editMaxBranches = tenant.max_branches || 1;
+    this.editExtendDays = 0;
+    this.editCity = tenant.city || '';
+    this.editOwnerName = tenant.owner_name || '';
+    this.editOwnerPhone = tenant.owner_phone || '';
+    this.showEditModal = true;
+  }
+
+  saveTenantEdits(): void {
+    if (!this.editingTenant) return;
+    this.tenantService.updateTenant(this.editingTenant.id, {
+      tier: this.editTier,
+      max_branches: Number(this.editMaxBranches) || 1,
+      extendDays: Number(this.editExtendDays) || 0,
+      city: this.editCity,
+      owner_name: this.editOwnerName,
+      owner_phone: this.editOwnerPhone
+    });
+    this.toast.success(`Updated subscription & details for ${this.editingTenant.name}`, 'Tenant Updated');
+    this.showEditModal = false;
+    this.editingTenant = null;
+  }
+
+  openResetCredsModal(tenant: SaasTenantSummary): void {
+    this.resetTargetTenant = tenant;
+    this.resetPassword = `Cafe#${Math.floor(100000 + Math.random() * 900000)}`;
+    this.resetPin = String(Math.floor(1000 + Math.random() * 9000));
+    this.showResetCredsModal = true;
+  }
+
+  async confirmResetCredentials(): Promise<void> {
+    if (!this.resetTargetTenant) return;
+    const pwd = this.resetPassword.trim();
+    const pin = this.resetPin.trim();
+    if (!pwd || !/^\d{4}$/.test(pin)) {
+      this.toast.warning('Please enter a password and a valid 4-digit PIN.');
+      return;
+    }
+
+    await this.authService.resetTenantOwnerCredentials(
+      this.resetTargetTenant.id,
+      this.resetTargetTenant.owner_email,
+      pwd,
+      pin
+    );
+
+    const t = this.resetTargetTenant;
+    this.createdCredentials = {
+      cafeName: t.name,
+      ownerName: t.owner_name,
+      email: t.owner_email,
+      phone: t.owner_phone,
+      password: pwd,
+      managerPin: pin,
+      loginUrl: `${window.location.origin}/login`,
+      tier: t.tier,
+      tenantId: t.id
+    };
+    this.showResetCredsModal = false;
+    this.resetTargetTenant = null;
+    this.showCredentialsModal = true;
+    this.toast.success(`Credentials reset for ${t.name}!`, 'Credentials Updated');
+  }
+
+  openDeleteModal(tenant: SaasTenantSummary): void {
+    if (tenant.id === 'org-default') {
+      this.toast.warning('Default platform organization cannot be deleted.');
+      return;
+    }
+    this.deleteTargetTenant = tenant;
+    this.showDeleteModal = true;
+  }
+
+  confirmDeleteTenant(): void {
+    if (!this.deleteTargetTenant) return;
+    const name = this.deleteTargetTenant.name;
+    const ok = this.tenantService.deleteTenant(this.deleteTargetTenant.id);
+    if (ok) {
+      this.toast.success(`Removed cafe client "${name}"`, 'Tenant Deleted');
+    } else {
+      this.toast.warning('Could not delete this tenant.');
+    }
+    this.showDeleteModal = false;
+    this.deleteTargetTenant = null;
   }
 }

@@ -116,12 +116,22 @@ describe('FinanceService (Cash Closing, Expenses, Overheads, P&L & GST Summary)'
       expense_date: getLocalDateString()
     });
 
+    // Stale out-of-period expense (last year) must be excluded from DAILY, MONTHLY, and YEARLY
+    service.addExpense({
+      category_name: 'Old Maintenance',
+      amount: 9999,
+      payment_mode: 'CASH',
+      paid_to: 'Old Vendor',
+      description: 'Stale expense',
+      expense_date: '2025-01-10'
+    });
+
     const orders = [makeOrder(10000, 0, 9523.81, 238.1, 238.1)];
     const dailyPnl = service.getProfitAndLossSummary(orders, 'DAILY');
     expect(dailyPnl.net_sales).toBe(10000);
     expect(dailyPnl.cost_of_goods_sold).toBe(2800);
     expect(dailyPnl.gross_profit).toBe(7200);
-    // Daily pro-rata: rent 1000 + util 100 + payroll 3000 + UPI exp 300/30=10 = 4110
+    // Daily pro-rata: rent 1000 + util 100 + payroll 3000 + UPI exp 300/30=10 = 4110 (stale 9999 excluded)
     expect(dailyPnl.total_expenses).toBe(4110);
     expect(dailyPnl.net_profit_before_tax).toBe(3090);
 
@@ -133,6 +143,8 @@ describe('FinanceService (Cash Closing, Expenses, Overheads, P&L & GST Summary)'
 
     const yearlyPnl = service.getProfitAndLossSummary(orders, 'YEARLY');
     expect(yearlyPnl.staff_payroll).toBe(90000 * 12);
+    expect(yearlyPnl.period).toContain(String(new Date().getFullYear()));
+    expect(yearlyPnl.total_expenses).toBe((30000 + 3000 + 90000) * 12 + 300);
   });
 
   it('should aggregate GST tax summary across settled orders including empty fallback', () => {

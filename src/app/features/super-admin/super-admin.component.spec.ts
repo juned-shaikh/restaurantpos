@@ -86,11 +86,14 @@ describe('SuperAdminComponent (SaaS Tenant Onboarding & Subscription Control)', 
       tenants$: tenantsSubject.asObservable(),
       toggleTenantStatus: jasmine.createSpy('toggleTenantStatus'),
       addTenant: jasmine.createSpy('addTenant'),
-      switchTenant: jasmine.createSpy('switchTenant')
+      switchTenant: jasmine.createSpy('switchTenant'),
+      updateTenant: jasmine.createSpy('updateTenant').and.returnValue(mockTenants[0]),
+      deleteTenant: jasmine.createSpy('deleteTenant').and.returnValue(true)
     };
 
     mockAuthService = {
-      registerUser: jasmine.createSpy('registerUser')
+      registerUser: jasmine.createSpy('registerUser'),
+      resetTenantOwnerCredentials: jasmine.createSpy('resetTenantOwnerCredentials').and.returnValue(Promise.resolve(true))
     };
 
     mockMenuService = {
@@ -268,4 +271,98 @@ describe('SuperAdminComponent (SaaS Tenant Onboarding & Subscription Control)', 
     expect(mockTenantService.switchTenant).toHaveBeenCalledWith('org-new');
     expect(mockRouter.navigate).toHaveBeenCalledWith(['/orders']);
   }));
+
+  it('should filter tenants by searchQuery and statusFilter (ALL, ACTIVE, TRIAL, SUSPENDED)', () => {
+    expect(component.filteredTenants.length).toBe(3);
+
+    component.statusFilter = 'ACTIVE';
+    expect(component.filteredTenants.map(t => t.id)).toEqual(['org-1', 'org-2']);
+
+    component.statusFilter = 'SUSPENDED';
+    expect(component.filteredTenants.map(t => t.id)).toEqual(['org-3']);
+
+    component.statusFilter = 'TRIAL';
+    expect(component.filteredTenants.map(t => t.id)).toEqual(['org-2']);
+
+    component.statusFilter = 'ALL';
+    component.searchQuery = 'pune';
+    expect(component.filteredTenants.map(t => t.id)).toEqual(['org-2']);
+
+    component.searchQuery = 'nonexistent-cafe';
+    expect(component.filteredTenants.length).toBe(0);
+  });
+
+  it('should open tenant POS via openTenantPos and edit tenant plan/expiry via edit modal', () => {
+    component.openTenantPos(mockTenants[0]);
+    expect(mockTenantService.switchTenant).toHaveBeenCalledWith('org-1');
+    expect(mockToastService.info).toHaveBeenCalled();
+    expect(mockRouter.navigate).toHaveBeenCalledWith(['/orders']);
+
+    // Guard: saveTenantEdits without editingTenant is a safe no-op
+    component.editingTenant = null;
+    component.saveTenantEdits();
+    expect(mockTenantService.updateTenant).not.toHaveBeenCalled();
+
+    component.openEditModal(mockTenants[0]);
+    expect(component.showEditModal).toBeTrue();
+    component.editTier = 'ENTERPRISE';
+    component.editMaxBranches = 10;
+    component.editExtendDays = 30;
+    component.saveTenantEdits();
+
+    expect(mockTenantService.updateTenant).toHaveBeenCalledWith('org-1', jasmine.objectContaining({
+      tier: 'ENTERPRISE',
+      max_branches: 10,
+      extendDays: 30
+    }));
+    expect(component.showEditModal).toBeFalse();
+    expect(mockToastService.success).toHaveBeenCalled();
+  });
+
+  it('should validate and reset owner credentials and guard deleteTenant on org-default', async () => {
+    // Guard: confirmResetCredentials with no target
+    component.resetTargetTenant = null;
+    await component.confirmResetCredentials();
+    expect(mockAuthService.resetTenantOwnerCredentials).not.toHaveBeenCalled();
+
+    // Negative: invalid PIN / empty password warns
+    component.openResetCredsModal(mockTenants[0]);
+    expect(component.showResetCredsModal).toBeTrue();
+    component.resetPassword = '';
+    component.resetPin = '12';
+    await component.confirmResetCredentials();
+    expect(mockToastService.warning).toHaveBeenCalled();
+    expect(mockAuthService.resetTenantOwnerCredentials).not.toHaveBeenCalled();
+
+    // Positive: valid reset
+    component.resetPassword = 'NewPass#99';
+    component.resetPin = '7788';
+    await component.confirmResetCredentials();
+    expect(mockAuthService.resetTenantOwnerCredentials).toHaveBeenCalledWith('org-1', 'sameer@lagoon.in', 'NewPass#99', '7788');
+    expect(component.showResetCredsModal).toBeFalse();
+    expect(component.showCredentialsModal).toBeTrue();
+    expect(component.createdCredentials?.managerPin).toBe('7788');
+
+    // Negative: org-default cannot be deleted
+    component.openDeleteModal({ ...mockTenants[0], id: 'org-default' });
+    expect(component.showDeleteModal).toBeFalse();
+    expect(mockToastService.warning).toHaveBeenCalled();
+
+    // Guard: confirmDeleteTenant with no target
+    component.deleteTargetTenant = null;
+    component.confirmDeleteTenant();
+    expect(mockTenantService.deleteTenant).not.toHaveBeenCalled();
+
+    // Positive: delete tenant & failure branch
+    component.openDeleteModal(mockTenants[1]);
+    expect(component.showDeleteModal).toBeTrue();
+    component.confirmDeleteTenant();
+    expect(mockTenantService.deleteTenant).toHaveBeenCalledWith('org-2');
+    expect(component.showDeleteModal).toBeFalse();
+
+    mockTenantService.deleteTenant.and.returnValue(false);
+    component.openDeleteModal(mockTenants[2]);
+    component.confirmDeleteTenant();
+    expect(mockToastService.warning).toHaveBeenCalled();
+  });
 });

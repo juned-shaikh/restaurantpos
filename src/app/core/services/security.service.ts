@@ -51,16 +51,30 @@ export class SecurityService {
         localStorage.setItem(this.PIN_STORAGE_KEY, newPin);
       } catch {}
 
-      // Cloud Sync: Update manager PIN in Supabase for this organization
+      // Cloud Sync: Update manager PIN (both manager_pin and pin) in Supabase
       if (this.supabaseService.client) {
         const orgId = this.tenantService.currentOrg?.id;
         if (orgId && orgId !== 'org-default') {
           this.supabaseService.from('app_users')
-            .update({ manager_pin: newPin })
+            .update({ manager_pin: newPin, pin: newPin })
             .eq('organization_id', orgId)
             .in('role', ['SUPER_ADMIN', 'ORG_ADMIN', 'BRANCH_MANAGER', 'RESTAURANT_MANAGER'])
             .then().catch();
         }
+
+        // Also update the currently logged-in user's row directly by ID (ensures SUPER_ADMIN
+        // is updated even when managing another tenant's org or org-default).
+        try {
+          const rawSession = localStorage.getItem('orderrestro_session_v4');
+          const parsed = rawSession ? JSON.parse(rawSession) : null;
+          const sessionUser = parsed?.user || parsed;
+          if (sessionUser?.id && ['SUPER_ADMIN', 'ORG_ADMIN', 'BRANCH_MANAGER', 'RESTAURANT_MANAGER'].includes(sessionUser.role)) {
+            this.supabaseService.from('app_users')
+              .update({ manager_pin: newPin, pin: newPin })
+              .eq('id', sessionUser.id)
+              .then().catch();
+          }
+        } catch {}
       }
     }
   }

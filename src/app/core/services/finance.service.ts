@@ -491,9 +491,53 @@ export class FinanceService {
     }
   }
 
+  private isExpenseInPeriod(
+    expenseDateStr: string | undefined,
+    period: 'DAILY' | 'YESTERDAY' | 'WEEKLY' | 'MONTHLY' | 'LAST_3_MONTHS' | 'LAST_6_MONTHS' | 'YEARLY'
+  ): boolean {
+    if (!expenseDateStr) return false;
+    const expDay = expenseDateStr.slice(0, 10);
+    const now = new Date();
+    const todayStr = getLocalDateString(now);
+
+    const yesterday = new Date(now);
+    yesterday.setDate(now.getDate() - 1);
+    const yesterdayStr = getLocalDateString(yesterday);
+
+    switch (period) {
+      case 'DAILY':
+        return expDay === todayStr;
+      case 'YESTERDAY':
+        return expDay === yesterdayStr;
+      case 'WEEKLY': {
+        const weekAgo = new Date(now);
+        weekAgo.setDate(now.getDate() - 6);
+        return expDay >= getLocalDateString(weekAgo) && expDay <= todayStr;
+      }
+      case 'MONTHLY': {
+        const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+        return expDay >= getLocalDateString(monthStart) && expDay <= todayStr;
+      }
+      case 'LAST_3_MONTHS': {
+        const threeMAgo = new Date(now.getFullYear(), now.getMonth() - 2, 1);
+        return expDay >= getLocalDateString(threeMAgo) && expDay <= todayStr;
+      }
+      case 'LAST_6_MONTHS': {
+        const sixMAgo = new Date(now.getFullYear(), now.getMonth() - 5, 1);
+        return expDay >= getLocalDateString(sixMAgo) && expDay <= todayStr;
+      }
+      case 'YEARLY': {
+        const yearStart = new Date(now.getFullYear(), 0, 1);
+        return expDay >= getLocalDateString(yearStart) && expDay <= todayStr;
+      }
+      default:
+        return true;
+    }
+  }
+
   /**
    * Dynamically generates Profit & Loss statement incorporating live settled orders,
-   * logged expenses, and the active financial period filter (Daily, Weekly, Monthly, etc.)
+   * period-filtered logged expenses, and the active financial period filter (Daily, Weekly, Monthly, etc.)
    */
   getProfitAndLossSummary(
     settledOrders: Order[] = [],
@@ -502,7 +546,9 @@ export class FinanceService {
     const liveSales = settledOrders.reduce((sum, o) => sum + (Number(o.total_amount) || 0), 0);
     const liveDiscounts = settledOrders.reduce((sum, o) => sum + (Number(o.discount_amount) || 0), 0);
 
-    let periodName = 'November 2026 (Live Month-to-Date)';
+    const now = new Date();
+    const currentMonthLabel = now.toLocaleString('en-US', { month: 'long', year: 'numeric' });
+    let periodName = `${currentMonthLabel} (Live Month-to-Date)`;
     let baseGross = 0;
     let baseDiscounts = 0;
     let rentFactor = 1.0;
@@ -535,7 +581,7 @@ export class FinanceService {
         payrollFactor = 7 / 30;
         break;
       case 'MONTHLY':
-        periodName = 'November 2026 (Live Month-to-Date)';
+        periodName = `${currentMonthLabel} (Live Month-to-Date)`;
         baseGross = 0;
         baseDiscounts = 0;
         rentFactor = 1.0;
@@ -543,7 +589,7 @@ export class FinanceService {
         payrollFactor = 1.0;
         break;
       case 'LAST_3_MONTHS':
-        periodName = 'Last 3 Months (Quarterly Q3)';
+        periodName = 'Last 3 Months (Quarterly)';
         baseGross = 0;
         baseDiscounts = 0;
         rentFactor = 3.0;
@@ -559,7 +605,7 @@ export class FinanceService {
         payrollFactor = 6.0;
         break;
       case 'YEARLY':
-        periodName = 'Financial Year 2026 (Annual YTD)';
+        periodName = `Financial Year ${now.getFullYear()} (Annual YTD)`;
         baseGross = 0;
         baseDiscounts = 0;
         rentFactor = 12.0;
@@ -594,21 +640,13 @@ export class FinanceService {
       }
     ];
 
-    // Dynamic operational overheads grouped from recorded expenses
-    const expenses = this.expensesSubject.value;
+    // Dynamic operational overheads grouped from recorded expenses within the selected period
+    const expenses = this.expensesSubject.value.filter(exp => this.isExpenseInPeriod(exp.expense_date, period));
     const expByCategory: { [cat: string]: number } = {};
     for (const exp of expenses) {
       let amt = Number(exp.amount) || 0;
-      if (period === 'DAILY') {
+      if (period === 'DAILY' || period === 'YESTERDAY') {
         amt = exp.payment_mode === 'CASH' ? amt : Math.round((amt / 30) * 100) / 100;
-      } else if (period === 'WEEKLY') {
-        amt = Math.round((amt * 7 / 30) * 100) / 100;
-      } else if (period === 'LAST_3_MONTHS') {
-        amt = amt * 3;
-      } else if (period === 'LAST_6_MONTHS') {
-        amt = amt * 6;
-      } else if (period === 'YEARLY') {
-        amt = amt * 12;
       }
       expByCategory[exp.category_name] = (expByCategory[exp.category_name] || 0) + amt;
     }
