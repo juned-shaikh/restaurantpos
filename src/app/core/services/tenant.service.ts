@@ -397,7 +397,7 @@ export class TenantService {
   activateForOneMonth(tenantId: string, tier?: SubscriptionTier): SaasTenantSummary | null {
     const priceMap: Record<SubscriptionTier, number> = {
       TRIAL: 0,
-      STARTER: 1499,
+      STARTER: 800,
       GROWTH: 2999,
       ENTERPRISE: 4999
     };
@@ -448,7 +448,7 @@ export class TenantService {
   ): SaasTenantSummary | null {
     const priceMap: Record<SubscriptionTier, number> = {
       TRIAL: 0,
-      STARTER: 1499,
+      STARTER: 800,
       GROWTH: 2999,
       ENTERPRISE: 4999
     };

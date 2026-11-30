@@ -82,7 +82,7 @@ export class SuperAdminComponent implements OnInit, OnDestroy {
 
   tierOptions = [
     { label: '14-Day Free Trial (₹0)', value: 'TRIAL', icon: 'ri-time-line', subtext: 'Full feature trial' },
-    { label: 'Starter Plan (₹1,499 / Mo)', value: 'STARTER', icon: 'ri-vip-diamond-line', subtext: '1 branch included' },
+    { label: 'Starter Plan (₹800 / Mo — First 6 Months)', value: 'STARTER', icon: 'ri-vip-diamond-line', subtext: '1 branch included • Launch offer' },
     { label: 'Growth Plan (₹2,999 / Mo)', value: 'GROWTH', icon: 'ri-vip-crown-line', subtext: 'Up to 3 branches' },
     { label: 'Enterprise Multi-Outlet (₹4,999 / Mo)', value: 'ENTERPRISE', icon: 'ri-building-line', subtext: 'Unlimited outlets' }
   ];
@@ -154,7 +154,7 @@ export class SuperAdminComponent implements OnInit, OnDestroy {
     }
 
     const priceMap: Record<SubscriptionTier, number> = {
-      STARTER: 1499,
+      STARTER: 800,
       GROWTH: 2999,
       ENTERPRISE: 4999,
       TRIAL: 0
