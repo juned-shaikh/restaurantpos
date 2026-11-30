@@ -115,10 +115,11 @@ describe('TenantService (Multi-Tenant Isolation & Feature Flags)', () => {
     expect(service.isTenantActive('org-manage')).toBeTrue();
     expect(service.isTenantActive('')).toBeTrue();
 
-    // Update tier + extend expiry + max_branches
+    // Update tier + explicit expiryDate + max_branches
     const updated = service.updateTenant('org-manage', {
       tier: 'ENTERPRISE',
       max_branches: 8,
+      expiryDate: '2027-03-15',
       extendDays: 30,
       city: 'Delhi'
     });
@@ -126,7 +127,7 @@ describe('TenantService (Multi-Tenant Isolation & Feature Flags)', () => {
     expect(updated?.monthly_revenue).toBe(4999);
     expect(updated?.max_branches).toBe(8);
     expect(updated?.city).toBe('Delhi');
-    expect(updated?.subscription_ends_at).toBeTruthy();
+    expect(updated?.subscription_ends_at).toContain('2027-04');
 
     // Update unknown tenant returns null
     expect(service.updateTenant('unknown-org', { tier: 'STARTER' })).toBeNull();

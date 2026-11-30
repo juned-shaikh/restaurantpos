@@ -180,6 +180,18 @@ export class TenantService {
             this.saveTenantsLocally(merged);
           }
         }
+
+        // Sync Platform SuperAdmin UPI VPA from cloud branch-01 if configured
+        const { data: platformBranch } = await this.supabaseService
+          .from('branches')
+          .select('upi_vpa')
+          .eq('id', 'branch-01')
+          .limit(1);
+        if (platformBranch && platformBranch[0]?.upi_vpa) {
+          try {
+            localStorage.setItem(this.STORAGE_KEY_PLATFORM_UPI, platformBranch[0].upi_vpa);
+          } catch {}
+        }
       } catch (err) {
         console.warn('⚠️ [Tenant] Could not sync cloud organizations:', err);
       }
@@ -300,9 +312,9 @@ export class TenantService {
 
   getPlatformUpiId(): string {
     try {
-      return localStorage.getItem(this.STORAGE_KEY_PLATFORM_UPI) || '9800000000@upi';
+      return localStorage.getItem(this.STORAGE_KEY_PLATFORM_UPI) || '7415411760@ptyes';
     } catch {
-      return '9800000000@upi';
+      return '7415411760@ptyes';
     }
   }
 
@@ -312,6 +324,15 @@ export class TenantService {
     try {
       localStorage.setItem(this.STORAGE_KEY_PLATFORM_UPI, clean);
     } catch {}
+
+    if (this.supabaseService.client) {
+      try {
+        this.supabaseService.from('branches')
+          .update({ upi_vpa: clean })
+          .eq('id', 'branch-01')
+          .then().catch();
+      } catch {}
+    }
   }
 
   getSubscriptionDaysRemaining(orgId: string = this.currentOrgId): number {
@@ -419,6 +440,7 @@ export class TenantService {
       tier?: SubscriptionTier;
       max_branches?: number;
       extendDays?: number;
+      expiryDate?: string;
       city?: string;
       owner_name?: string;
       owner_phone?: string;
@@ -443,9 +465,22 @@ export class TenantService {
 
       let nextSubEnds = t.subscription_ends_at;
       let nextTrialEnds = t.trial_ends_at;
+
+      if (updates.expiryDate) {
+        const parsed = new Date(`${updates.expiryDate.slice(0, 10)}T23:59:59`);
+        if (!isNaN(parsed.getTime())) {
+          const explicitIso = parsed.toISOString();
+          if (nextTier === 'TRIAL') {
+            nextTrialEnds = explicitIso;
+          } else {
+            nextSubEnds = explicitIso;
+          }
+        }
+      }
+
       const extendDays = Number(updates.extendDays) || 0;
       if (extendDays > 0) {
-        const currentExpiryStr = nextTier === 'TRIAL' ? t.trial_ends_at : t.subscription_ends_at;
+        const currentExpiryStr = nextTier === 'TRIAL' ? nextTrialEnds : nextSubEnds;
         const baseMs = currentExpiryStr ? Math.max(new Date(currentExpiryStr).getTime(), Date.now()) : Date.now();
         const extendedIso = new Date(baseMs + extendDays * 86400000).toISOString();
         if (nextTier === 'TRIAL') {

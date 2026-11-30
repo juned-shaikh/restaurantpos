@@ -6,6 +6,8 @@ import { RealtimeSyncService } from './core/services/realtime-sync.service';
 import { SecurityService } from './core/services/security.service';
 import { TenantService } from './core/services/tenant.service';
 import { AuthService } from './core/services/auth.service';
+import { QrCodeService } from './core/services/qr-code.service';
+import { TaxCalculatorService } from './core/services/tax-calculator.service';
 import { NO_ERRORS_SCHEMA } from '@angular/core';
 import { of } from 'rxjs';
 
@@ -45,7 +47,9 @@ describe('AppComponent', () => {
         { provide: RealtimeSyncService, useValue: mockRealtimeSync },
         { provide: SecurityService, useValue: mockSecurityService },
         { provide: TenantService, useValue: mockTenantService },
-        { provide: AuthService, useValue: mockAuthService }
+        { provide: AuthService, useValue: mockAuthService },
+        { provide: QrCodeService, useValue: { generateDataUrl: jasmine.createSpy('generateDataUrl').and.returnValue(Promise.resolve('data:image/png;base64,QR')) } },
+        { provide: TaxCalculatorService, useValue: { generateUpiIntentString: jasmine.createSpy('generateUpiIntentString').and.returnValue('upi://pay?pa=9800000000@upi&am=2999') } }
       ],
       schemas: [NO_ERRORS_SCHEMA]
     }).compileComponents();

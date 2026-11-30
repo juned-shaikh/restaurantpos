@@ -34,6 +34,7 @@ export class SuperAdminComponent implements OnInit, OnDestroy {
   editTier: SubscriptionTier = 'GROWTH';
   editMaxBranches = 1;
   editExtendDays = 0;
+  editExpiryDate = '';
   editCity = '';
   editOwnerName = '';
   editOwnerPhone = '';
@@ -96,7 +97,7 @@ export class SuperAdminComponent implements OnInit, OnDestroy {
   ) {}
 
   ngOnInit(): void {
-    this.platformUpiInput = this.tenantService.getPlatformUpiId?.() || '9800000000@upi';
+    this.platformUpiInput = this.tenantService.getPlatformUpiId?.() || '7415411760@ptyes';
     this.subs.add(
       this.tenantService.tenants$.subscribe(list => {
         this.tenants = list;
@@ -326,6 +327,8 @@ _Please keep your credentials safe and bookmark the portal link._`;
     this.editTier = tenant.tier;
     this.editMaxBranches = tenant.max_branches || 1;
     this.editExtendDays = 0;
+    const rawExpiry = this.getTenantExpiry(tenant);
+    this.editExpiryDate = rawExpiry ? rawExpiry.slice(0, 10) : '';
     this.editCity = tenant.city || '';
     this.editOwnerName = tenant.owner_name || '';
     this.editOwnerPhone = tenant.owner_phone || '';
@@ -338,6 +341,7 @@ _Please keep your credentials safe and bookmark the portal link._`;
       tier: this.editTier,
       max_branches: Number(this.editMaxBranches) || 1,
       extendDays: Number(this.editExtendDays) || 0,
+      expiryDate: this.editExpiryDate || undefined,
       city: this.editCity,
       owner_name: this.editOwnerName,
       owner_phone: this.editOwnerPhone

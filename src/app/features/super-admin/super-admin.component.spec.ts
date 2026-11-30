@@ -311,14 +311,17 @@ describe('SuperAdminComponent (SaaS Tenant Onboarding & Subscription Control)', 
 
     component.openEditModal(mockTenants[0]);
     expect(component.showEditModal).toBeTrue();
+    expect(component.editExpiryDate).toBe('2026-12-31');
     component.editTier = 'ENTERPRISE';
     component.editMaxBranches = 10;
+    component.editExpiryDate = '2027-01-31';
     component.editExtendDays = 30;
     component.saveTenantEdits();
 
     expect(mockTenantService.updateTenant).toHaveBeenCalledWith('org-1', jasmine.objectContaining({
       tier: 'ENTERPRISE',
       max_branches: 10,
+      expiryDate: '2027-01-31',
       extendDays: 30
     }));
     expect(component.showEditModal).toBeFalse();

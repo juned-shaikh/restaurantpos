@@ -6,6 +6,8 @@ import { RealtimeSyncService } from './core/services/realtime-sync.service';
 import { SecurityService, SecurityApprovalRequest } from './core/services/security.service';
 import { TenantService } from './core/services/tenant.service';
 import { AuthService } from './core/services/auth.service';
+import { QrCodeService } from './core/services/qr-code.service';
+import { TaxCalculatorService } from './core/services/tax-calculator.service';
 import { SubscriptionTier } from './core/models/tenant.model';
 
 @Component({
@@ -25,6 +27,8 @@ export class AppComponent implements OnInit, OnDestroy {
   renewalSubmitted: boolean = false;
   renewalError: string = '';
   showRenewModal: boolean = false;
+  renewalQrDataUrl: string = '';
+  renewalUpiUri: string = '';
   private subs = new Subscription();
 
   constructor(
@@ -32,7 +36,9 @@ export class AppComponent implements OnInit, OnDestroy {
     private router: Router,
     public securityService: SecurityService,
     public tenantService: TenantService,
-    public authService: AuthService
+    public authService: AuthService,
+    private qrCodeService: QrCodeService,
+    private taxCalculator: TaxCalculatorService
   ) {}
 
   ngOnInit(): void {
@@ -59,6 +65,14 @@ export class AppComponent implements OnInit, OnDestroy {
         this.pinError = '';
       })
     );
+
+    if (this.tenantService?.currentOrg$) {
+      this.subs.add(
+        this.tenantService.currentOrg$.subscribe(() => {
+          this.updateRenewalQr();
+        })
+      );
+    }
   }
 
   ngOnDestroy(): void {
@@ -133,7 +147,42 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   get platformUpiId(): string {
-    return this.tenantService?.getPlatformUpiId?.() || '9800000000@upi';
+    return this.tenantService?.getPlatformUpiId?.() || '7415411760@ptyes';
+  }
+
+  get renewalPlanAmount(): number {
+    const priceMap: Record<SubscriptionTier, number> = {
+      TRIAL: 0,
+      STARTER: 1499,
+      GROWTH: 2999,
+      ENTERPRISE: 4999
+    };
+    return priceMap[this.renewalTier] || 2999;
+  }
+
+  async updateRenewalQr(): Promise<void> {
+    const upi = this.platformUpiId;
+    const amt = this.renewalPlanAmount;
+    const cafe = this.tenantService?.currentOrg?.name || 'Restaurant';
+    this.renewalUpiUri = this.taxCalculator?.generateUpiIntentString?.(
+      upi,
+      'CloudPOS Subscription',
+      amt,
+      `${cafe}-${this.renewalTier}`
+    ) || `upi://pay?pa=${encodeURIComponent(upi)}&pn=CloudPOS&am=${amt}&cu=INR`;
+
+    try {
+      if (this.qrCodeService?.generateDataUrl) {
+        this.renewalQrDataUrl = await this.qrCodeService.generateDataUrl(this.renewalUpiUri, { width: 150, margin: 1 });
+      }
+    } catch {
+      this.renewalQrDataUrl = '';
+    }
+  }
+
+  openRenewModal(): void {
+    this.showRenewModal = true;
+    this.updateRenewalQr();
   }
 
   submitRenewalUtr(): void {
